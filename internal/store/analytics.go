@@ -15,15 +15,17 @@ type Analytics struct {
 	AvgRatio      float64 `json:"avg_ratio"` // over shots that have one
 	AvgEnjoyment  float64 `json:"avg_enjoyment"`
 
-	// Weekly buckets, oldest first. Week is the unix time of the Monday.
-	Weekly []WeekBucket `json:"weekly"`
+	// Buckets are the time-grouped aggregates, oldest first. Bucket is
+	// the unix time of the bucket start; size echoes the grouping used.
+	BucketSize string       `json:"bucket_size"`
+	Weekly     []WeekBucket `json:"buckets"`
 
 	// PerProfile aggregates for the most-used profiles.
 	PerProfile []ProfileAgg `json:"per_profile"`
 }
 
 type WeekBucket struct {
-	Week         int64   `json:"week"`
+	Week         int64   `json:"bucket"`
 	Count        int     `json:"count"`
 	AvgDuration  float64 `json:"avg_duration"`
 	AvgRatio     float64 `json:"avg_ratio"`
@@ -45,10 +47,34 @@ type ProfileAgg struct {
 // from every aggregate. They remain visible in the shots list.
 const statsExclusion = ` AND profile_title NOT LIKE '%cleaning%' COLLATE NOCASE`
 
+// bucketExprs maps a grouping name to a SQL expression yielding the
+// bucket start for a shot's clock.
+//
+// Hour buckets are plain integer math (hour boundaries coincide across
+// timezones) and are rendered in local time by the client. Larger
+// buckets truncate in the server's local timezone; the final %s treats
+// the truncated local datetime as UTC, so the client must format these
+// with timeZone UTC — that round-trip is what keeps "start of year"
+// from drifting into the previous year when displayed.
+// Week uses the '-6 days' + 'weekday 1' idiom to land on Monday.
+var bucketExprs = map[string]string{
+	"hour":  "(clock / 3600) * 3600",
+	"day":   "CAST(strftime('%s', clock, 'unixepoch', 'localtime', 'start of day') AS INTEGER)",
+	"week":  "CAST(strftime('%s', clock, 'unixepoch', 'localtime', 'start of day', '-6 days', 'weekday 1') AS INTEGER)",
+	"month": "CAST(strftime('%s', clock, 'unixepoch', 'localtime', 'start of month') AS INTEGER)",
+	"year":  "CAST(strftime('%s', clock, 'unixepoch', 'localtime', 'start of year') AS INTEGER)",
+}
+
 // Analytics aggregates the dataset between from and to (unix seconds;
-// 0 = unbounded). ShotsThisWeek always refers to the 7 days before now.
-func (s *Store) Analytics(ctx context.Context, now, from, to int64) (*Analytics, error) {
-	a := &Analytics{Weekly: []WeekBucket{}, PerProfile: []ProfileAgg{}}
+// 0 = unbounded), bucketed by the given grouping (defaults to week).
+// ShotsThisWeek always refers to the 7 days before now.
+func (s *Store) Analytics(ctx context.Context, now, from, to int64, bucket string) (*Analytics, error) {
+	bucketExpr, ok := bucketExprs[bucket]
+	if !ok {
+		bucket = "week"
+		bucketExpr = bucketExprs["week"]
+	}
+	a := &Analytics{BucketSize: bucket, Weekly: []WeekBucket{}, PerProfile: []ProfileAgg{}}
 
 	if to == 0 {
 		to = 1 << 60
@@ -68,17 +94,15 @@ func (s *Store) Analytics(ctx context.Context, now, from, to int64) (*Analytics,
 		return nil, err
 	}
 
-	// Weekly buckets. 345600 = 4 days: unix epoch was a Thursday, so
-	// shifting by 4 days makes integer weeks start on Monday.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ((clock - 345600) / 604800) * 604800 + 345600 AS week,
+		SELECT `+bucketExpr+` AS bucket,
 		       COUNT(*),
 		       AVG(duration_sec),
 		       COALESCE(AVG(CASE WHEN ratio > 0 THEN ratio END), 0),
 		       COALESCE(AVG(CASE WHEN enjoyment > 0 THEN enjoyment END), 0),
 		       MIN(duration_sec), MAX(duration_sec)
 		FROM shots WHERE clock >= ? AND clock <= ?`+statsExclusion+`
-		GROUP BY week ORDER BY week`, from, to)
+		GROUP BY bucket ORDER BY bucket`, from, to)
 	if err != nil {
 		return nil, err
 	}

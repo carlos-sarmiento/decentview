@@ -198,7 +198,7 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
 	to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
-	a, err := s.store.Analytics(r.Context(), time.Now().Unix(), from, to)
+	a, err := s.store.Analytics(r.Context(), time.Now().Unix(), from, to, q.Get("bucket"))
 	if err != nil {
 		s.log.Error("analytics", "err", err)
 		s.writeErr(w, http.StatusInternalServerError, "computing analytics failed")

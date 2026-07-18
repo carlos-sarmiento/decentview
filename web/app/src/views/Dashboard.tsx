@@ -12,7 +12,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { DateRangeInput, type DateRange } from '@astryxdesign/core/DateRangeInput'
 import { useTheme } from '@astryxdesign/core/theme'
-import { getAnalytics, listShots, fmtDate, fmtDur, fmtRatio, type Analytics, type ShotSummary } from '../api'
+import { getAnalytics, listShots, fmtDate, fmtDur, fmtRatio, type Analytics, type Bucket, type ShotSummary } from '../api'
 import { EChart } from '../charts/EChart'
 import { weeklyCountOption, weeklyTrendOption } from '../charts/shotChart'
 import { vizColors } from '../charts/theme'
@@ -55,6 +55,7 @@ export default function Dashboard() {
   const [error, setError] = useState('')
   const [preset, setPreset] = useState<Preset>('all')
   const [custom, setCustom] = useState<DateRange | null>(null)
+  const [bucket, setBucket] = useState<Bucket>('day')
   const { mode } = useTheme()
   const navigate = useNavigate()
   const colors = vizColors(mode)
@@ -67,10 +68,10 @@ export default function Dashboard() {
   }, [preset, custom])
 
   useEffect(() => {
-    getAnalytics(range.from, range.to)
+    getAnalytics(range.from, range.to, bucket)
       .then(setAnalytics)
       .catch((e) => setError(String(e)))
-  }, [range])
+  }, [range, bucket])
 
   useEffect(() => {
     listShots({ limit: 5 }).then((l) => setRecent(l.shots)).catch(() => {})
@@ -90,7 +91,8 @@ export default function Dashboard() {
     )
   }
 
-  const weekly = analytics.weekly
+  const weekly = analytics.buckets
+  const bucketNoun = { hour: 'hour', day: 'day', week: 'week', month: 'month', year: 'year' }[analytics.bucket_size]
   return (
     <VStack gap={4}>
       <HStack justify="between" align="center" wrap="wrap" gap={2}>
@@ -116,6 +118,17 @@ export default function Dashboard() {
               onChange={setCustom}
             />
           )}
+          <SegmentedControl
+            label="Group by"
+            value={bucket}
+            onChange={(v) => setBucket(v as Bucket)}
+            size="sm">
+            <SegmentedControlItem value="hour" label="Hour" />
+            <SegmentedControlItem value="day" label="Day" />
+            <SegmentedControlItem value="week" label="Week" />
+            <SegmentedControlItem value="month" label="Month" />
+            <SegmentedControlItem value="year" label="Year" />
+          </SegmentedControl>
         </HStack>
       </HStack>
 
@@ -135,8 +148,8 @@ export default function Dashboard() {
         <>
           <Card padding={4}>
             <VStack gap={3}>
-              <Text weight="semibold">Shots per week</Text>
-              <EChart option={weeklyCountOption(weekly, mode)} height={220} />
+              <Text weight="semibold">Shots per {bucketNoun}</Text>
+              <EChart option={weeklyCountOption(weekly, analytics.bucket_size, mode)} height={220} />
             </VStack>
           </Card>
 
@@ -145,12 +158,12 @@ export default function Dashboard() {
               <VStack gap={3}>
                 <VStack gap={0}>
                   <Text weight="semibold">Shot duration</Text>
-                  <Text type="supporting" color="secondary">Weekly average with min–max band</Text>
+                  <Text type="supporting" color="secondary">Average per {bucketNoun} with min–max band</Text>
                 </VStack>
                 <EChart
                   option={weeklyTrendOption(
-                    weekly.map((w) => ({ week: w.week, avg: w.avg_duration, min: w.min_duration, max: w.max_duration })),
-                    'Duration (s)', mode, colors.pressure,
+                    weekly.map((w) => ({ bucket: w.bucket, avg: w.avg_duration, min: w.min_duration, max: w.max_duration })),
+                    analytics.bucket_size, 'Duration (s)', mode, colors.pressure,
                   )}
                   height={220}
                 />
@@ -160,12 +173,12 @@ export default function Dashboard() {
               <VStack gap={3}>
                 <VStack gap={0}>
                   <Text weight="semibold">Brew ratio</Text>
-                  <Text type="supporting" color="secondary">Weekly average, dose → beverage</Text>
+                  <Text type="supporting" color="secondary">Average per {bucketNoun}, dose → beverage</Text>
                 </VStack>
                 <EChart
                   option={weeklyTrendOption(
-                    weekly.filter((w) => w.avg_ratio > 0).map((w) => ({ week: w.week, avg: w.avg_ratio })),
-                    'Ratio', mode, colors.weight,
+                    weekly.filter((w) => w.avg_ratio > 0).map((w) => ({ bucket: w.bucket, avg: w.avg_ratio })),
+                    analytics.bucket_size, 'Ratio', mode, colors.weight,
                   )}
                   height={220}
                 />

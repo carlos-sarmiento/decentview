@@ -36,7 +36,7 @@ func TestAnalyticsExcludesCleaningAndHonorsRange(t *testing.T) {
 		}
 	}
 
-	a, err := st.Analytics(ctx, base, 0, 0)
+	a, err := st.Analytics(ctx, base, 0, 0, "week")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,12 +51,28 @@ func TestAnalyticsExcludesCleaningAndHonorsRange(t *testing.T) {
 	}
 
 	// Range bounds: only the first (non-cleaning) shot.
-	a, err = st.Analytics(ctx, base, base-1, base+1)
+	a, err = st.Analytics(ctx, base, base-1, base+1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.TotalShots != 1 {
 		t.Errorf("ranged total = %d, want 1", a.TotalShots)
+	}
+	if a.BucketSize != "week" {
+		t.Errorf("bucket size = %q, want fallback to week", a.BucketSize)
+	}
+
+	// Monthly grouping: 4 shots spaced 30 days apart, 2 excluded as
+	// cleaning; the survivors land in different months.
+	a, err = st.Analytics(ctx, base, 0, 0, "month")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Weekly) != 2 {
+		t.Errorf("month buckets = %d, want 2", len(a.Weekly))
+	}
+	if a.BucketSize != "month" {
+		t.Errorf("bucket size = %q, want month", a.BucketSize)
 	}
 
 	// Cleaning shots still appear in the list view.

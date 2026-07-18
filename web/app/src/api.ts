@@ -69,8 +69,10 @@ export interface ProfileDef {
   [key: string]: unknown
 }
 
+export type Bucket = 'hour' | 'day' | 'week' | 'month' | 'year'
+
 export interface WeekBucket {
-  week: number
+  bucket: number
   count: number
   avg_duration: number
   avg_ratio: number
@@ -96,7 +98,8 @@ export interface Analytics {
   avg_duration: number
   avg_ratio: number
   avg_enjoyment: number
-  weekly: WeekBucket[]
+  bucket_size: Bucket
+  buckets: WeekBucket[]
   per_profile: ProfileAgg[]
 }
 
@@ -140,10 +143,11 @@ export function getShot(id: number | string): Promise<ShotDetail> {
   return getJSON(`/api/shots/${id}`)
 }
 
-export function getAnalytics(from?: number, to?: number): Promise<Analytics> {
+export function getAnalytics(from?: number, to?: number, bucket?: Bucket): Promise<Analytics> {
   const q = new URLSearchParams()
   if (from) q.set('from', String(from))
   if (to) q.set('to', String(to))
+  if (bucket) q.set('bucket', bucket)
   const qs = q.toString()
   return getJSON(`/api/analytics${qs ? `?${qs}` : ''}`)
 }
@@ -184,12 +188,28 @@ export function fmtDate(unix: number): string {
   })
 }
 
-// Chart axis label: always carries the year — multi-year datasets make
-// "Oct 10" ambiguous.
-export function fmtDateAxis(unix: number): string {
-  return new Date(unix * 1000).toLocaleDateString(undefined, {
-    year: '2-digit', month: 'short', day: 'numeric',
-  })
+// Chart axis label for a time bucket. Always carries the full 4-digit
+// year — multi-year datasets make "Oct 10" ambiguous — and adapts the
+// detail level to the bucket size.
+//
+// Day-and-larger buckets arrive as server-local datetimes encoded "as
+// UTC" (see the backend bucketExprs comment), so they must be formatted
+// with timeZone UTC; hour buckets are true instants formatted locally.
+export function fmtBucket(unix: number, bucket: Bucket): string {
+  const d = new Date(unix * 1000)
+  const utc = { timeZone: 'UTC' } as const
+  switch (bucket) {
+    case 'hour':
+      return d.toLocaleString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit',
+      })
+    case 'year':
+      return d.toLocaleDateString(undefined, { ...utc, year: 'numeric' })
+    case 'month':
+      return d.toLocaleDateString(undefined, { ...utc, year: 'numeric', month: 'short' })
+    default: // day, week
+      return d.toLocaleDateString(undefined, { ...utc, year: 'numeric', month: 'short', day: 'numeric' })
+  }
 }
 
 export function fmtDur(sec: number): string {

@@ -39,7 +39,8 @@ export function vizColors(mode: 'light' | 'dark'): VizColors {
       surface: 'transparent',
       tooltipBg: '#26262a',
       symbolRing: '#1a1a19',
-      compare: ['#3987e5', '#008300', '#d95926', '#e66767'],
+      // 8-slot CVD-ordered palette (dark steps); cycles past 8.
+      compare: ['#3987e5', '#199e70', '#c98500', '#008300', '#9085e9', '#e66767', '#d55181', '#d95926'],
     }
   }
   return {
@@ -55,7 +56,8 @@ export function vizColors(mode: 'light' | 'dark'): VizColors {
     surface: 'transparent',
     tooltipBg: '#ffffff',
     symbolRing: '#ffffff',
-    compare: ['#2a78d6', '#008300', '#eb6834', '#e34948'],
+    // 8-slot CVD-ordered palette (light steps); cycles past 8.
+    compare: ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'],
   }
 }
 

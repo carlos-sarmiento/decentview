@@ -1,5 +1,5 @@
 import type { EChartsCoreOption } from 'echarts/core'
-import type { Series, ShotDetail } from '../api'
+import { fmtBucket, type Bucket, type Series, type ShotDetail } from '../api'
 import { vizColors, FONT, type VizColors } from './theme'
 
 // state_change uses ±10000000 sentinels; a sign flip marks a frame
@@ -27,6 +27,10 @@ function zip(elapsed: number[], values?: number[], shift = 0): [number, number][
   return out
 }
 
+// Round to at most two decimals for display; trailing zeros dropped.
+const fmtNum = (v: unknown) =>
+  typeof v === 'number' ? String(Math.round(v * 100) / 100) : '—'
+
 function baseOption(c: VizColors): EChartsCoreOption {
   return {
     backgroundColor: 'transparent',
@@ -36,7 +40,7 @@ function baseOption(c: VizColors): EChartsCoreOption {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'line', lineStyle: { color: c.inkMuted, width: 1 } },
-      valueFormatter: (v: unknown) => (typeof v === 'number' ? v.toFixed(2) : '—'),
+      valueFormatter: fmtNum,
     },
     xAxis: {
       type: 'value',
@@ -188,17 +192,9 @@ export function overlayOption(
 
 export function shotLabel(shot: ShotDetail): string {
   const d = new Date(shot.clock * 1000)
-  const date = d.toLocaleDateString(undefined, { year: '2-digit', month: 'short', day: 'numeric' })
+  const date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
   return shot.profile_title ? `${date} ${time} · ${shot.profile_title}` : `${date} ${time}`
-}
-
-// Week-bucket axis label — always includes the year: multi-year data
-// makes a bare "Oct 10" ambiguous.
-function weekLabel(unix: number): string {
-  return new Date(unix * 1000).toLocaleDateString(undefined, {
-    year: '2-digit', month: 'short', day: 'numeric',
-  })
 }
 
 function trendTooltip(c: VizColors) {
@@ -209,6 +205,7 @@ function trendTooltip(c: VizColors) {
     borderWidth: 1,
     padding: [8, 12] as [number, number],
     textStyle: { color: c.ink, fontFamily: FONT, fontSize: 12 },
+    valueFormatter: fmtNum,
     axisPointer: {
       type: 'line' as const,
       lineStyle: { color: c.inkMuted, width: 1, type: 'solid' as const },
@@ -216,9 +213,10 @@ function trendTooltip(c: VizColors) {
   }
 }
 
-// Weekly trend charts for the dashboard.
+// Bucketed trend charts for the dashboard.
 export function weeklyCountOption(
-  weeks: { week: number; count: number }[],
+  weeks: { bucket: number; count: number }[],
+  bucket: Bucket,
   mode: 'light' | 'dark',
 ): EChartsCoreOption {
   const c = vizColors(mode)
@@ -230,7 +228,7 @@ export function weeklyCountOption(
     tooltip: { ...trendTooltip(c), axisPointer: { type: 'shadow' } },
     xAxis: {
       type: 'category',
-      data: weeks.map((w) => weekLabel(w.week)),
+      data: weeks.map((w) => fmtBucket(w.bucket, bucket)),
       axisLine: { lineStyle: { color: c.axis } },
       axisLabel: { color: c.inkMuted, fontSize: 11, hideOverlap: true },
       axisTick: { show: false },
@@ -252,14 +250,15 @@ export function weeklyCountOption(
 }
 
 export function weeklyTrendOption(
-  weeks: { week: number; avg: number; min?: number; max?: number }[],
+  weeks: { bucket: number; avg: number; min?: number; max?: number }[],
+  bucket: Bucket,
   name: string,
   mode: 'light' | 'dark',
   color?: string,
 ): EChartsCoreOption {
   const c = vizColors(mode)
   const hue = color ?? c.pressure
-  const cats = weeks.map((w) => weekLabel(w.week))
+  const cats = weeks.map((w) => fmtBucket(w.bucket, bucket))
   const hasBand = weeks.some((w) => w.min !== undefined && w.max !== undefined && w.max > 0)
 
   const bandSeries = hasBand

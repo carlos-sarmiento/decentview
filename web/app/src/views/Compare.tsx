@@ -43,7 +43,7 @@ export default function Compare() {
     return (
       <EmptyState
         title="Pick shots to compare"
-        description="Select two to four shots from the shots list using the checkboxes, then come back here."
+        description="Select shots from the shots list using the checkboxes, then come back here."
         actions={<Button label="Go to shots" variant="primary" onClick={() => navigate('/shots')} />}
       />
     )

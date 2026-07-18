@@ -12,7 +12,8 @@ interface CompareCtx {
 const Ctx = createContext<CompareCtx>({ ids: [], toggle: () => {}, clear: () => {} })
 
 const KEY = 'compare-ids'
-const MAX_COMPARE = 4 // matches the validated 4-slot palette
+// Matches the 8-slot validated palette so every shot keeps a unique color.
+const MAX_COMPARE = 8
 
 function loadIds(): number[] {
   try {
