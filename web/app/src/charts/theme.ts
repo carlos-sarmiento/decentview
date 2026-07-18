@@ -52,4 +52,4 @@ export function vizColors(mode: 'light' | 'dark'): VizColors {
   }
 }
 
-export const FONT = "'Albert Sans', system-ui, sans-serif"
+export const FONT = 'system-ui, sans-serif'

@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "^0.1.6",
-    "@astryxdesign/theme-chocolate": "^0.1.6",
+    "@astryxdesign/theme-neutral": "^0.1.6",
     "echarts": "^6.1.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
