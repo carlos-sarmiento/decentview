@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card } from '@astryxdesign/core/Card'
 import { Grid } from '@astryxdesign/core/Grid'
@@ -9,19 +9,41 @@ import { Text } from '@astryxdesign/core/Text'
 import { Spinner } from '@astryxdesign/core/Spinner'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Button } from '@astryxdesign/core/Button'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { DateRangeInput, type DateRange } from '@astryxdesign/core/DateRangeInput'
 import { useTheme } from '@astryxdesign/core/theme'
 import { getAnalytics, listShots, fmtDate, fmtDur, fmtRatio, type Analytics, type ShotSummary } from '../api'
 import { EChart } from '../charts/EChart'
 import { weeklyCountOption, weeklyTrendOption } from '../charts/shotChart'
 import { vizColors } from '../charts/theme'
 
+type Preset = '30d' | '90d' | '1y' | 'all' | 'custom'
+
+function presetRange(p: Preset): { from?: number; to?: number } {
+  const day = 86400
+  const now = Math.floor(Date.now() / 1000)
+  switch (p) {
+    case '30d': return { from: now - 30 * day }
+    case '90d': return { from: now - 90 * day }
+    case '1y': return { from: now - 365 * day }
+    default: return {}
+  }
+}
+
+function isoToUnix(iso: string, endOfDay = false): number {
+  const d = new Date(`${iso}T${endOfDay ? '23:59:59' : '00:00:00'}`)
+  return Math.floor(d.getTime() / 1000)
+}
+
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <Card padding={4}>
       <VStack gap={1}>
-        <Text type="label" color="secondary">{label}</Text>
-        <Heading level={2} type="display-3">{value}</Heading>
-        {hint ? <Text type="supporting" color="secondary">{hint}</Text> : null}
+        <Text type="supporting" color="secondary">{label}</Text>
+        <HStack gap={1} align="end">
+          <Heading level={2} type="display-3">{value}</Heading>
+          {hint ? <Text type="supporting" color="secondary">{hint}</Text> : null}
+        </HStack>
       </VStack>
     </Card>
   )
@@ -31,23 +53,34 @@ export default function Dashboard() {
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
   const [recent, setRecent] = useState<ShotSummary[]>([])
   const [error, setError] = useState('')
+  const [preset, setPreset] = useState<Preset>('all')
+  const [custom, setCustom] = useState<DateRange | null>(null)
   const { mode } = useTheme()
   const navigate = useNavigate()
   const colors = vizColors(mode)
 
+  const range = useMemo(() => {
+    if (preset === 'custom' && custom) {
+      return { from: isoToUnix(custom.start), to: isoToUnix(custom.end, true) }
+    }
+    return presetRange(preset)
+  }, [preset, custom])
+
   useEffect(() => {
-    Promise.all([getAnalytics(), listShots({ limit: 5 })])
-      .then(([a, l]) => {
-        setAnalytics(a)
-        setRecent(l.shots)
-      })
+    getAnalytics(range.from, range.to)
+      .then(setAnalytics)
       .catch((e) => setError(String(e)))
+  }, [range])
+
+  useEffect(() => {
+    listShots({ limit: 5 }).then((l) => setRecent(l.shots)).catch(() => {})
   }, [])
 
   if (error) return <EmptyState title="Could not load analytics" description={error} />
   if (!analytics) return <HStack justify="center"><Spinner size="lg" label="Loading" /></HStack>
 
-  if (analytics.total_shots === 0) {
+  const noShotsAtAll = analytics.total_shots === 0 && preset === 'all'
+  if (noShotsAtAll) {
     return (
       <EmptyState
         title="No shots yet"
@@ -60,74 +93,111 @@ export default function Dashboard() {
   const weekly = analytics.weekly
   return (
     <VStack gap={4}>
-      <Heading level={1}>Dashboard</Heading>
+      <HStack justify="between" align="center" wrap="wrap" gap={2}>
+        <Heading level={1}>Dashboard</Heading>
+        <HStack gap={2} align="center" wrap="wrap">
+          <SegmentedControl
+            label="Date range"
+            value={preset}
+            onChange={(v) => setPreset(v as Preset)}
+            size="sm">
+            <SegmentedControlItem value="30d" label="30 days" />
+            <SegmentedControlItem value="90d" label="90 days" />
+            <SegmentedControlItem value="1y" label="1 year" />
+            <SegmentedControlItem value="all" label="All time" />
+            <SegmentedControlItem value="custom" label="Custom" />
+          </SegmentedControl>
+          {preset === 'custom' && (
+            <DateRangeInput
+              label="Custom range"
+              isLabelHidden
+              size="sm"
+              value={custom}
+              onChange={setCustom}
+            />
+          )}
+        </HStack>
+      </HStack>
 
-      <Grid columns={{ minWidth: 200 }} gap={3}>
-        <Stat label="Total shots" value={String(analytics.total_shots)} />
+      <Grid columns={{ minWidth: 180 }} gap={3}>
+        <Stat label="Shots" value={String(analytics.total_shots)} />
         <Stat label="This week" value={String(analytics.shots_this_week)} />
-        <Stat label="Avg duration" value={fmtDur(analytics.avg_duration)} />
+        <Stat label="Avg duration" value={analytics.avg_duration.toFixed(1)} hint="sec" />
         <Stat label="Avg ratio" value={fmtRatio(analytics.avg_ratio)} />
-        {analytics.avg_enjoyment > 0
-          ? <Stat label="Avg enjoyment" value={analytics.avg_enjoyment.toFixed(0)} hint="of 100" />
-          : null}
+        {analytics.avg_enjoyment > 0 && (
+          <Stat label="Avg enjoyment" value={analytics.avg_enjoyment.toFixed(0)} hint="/ 100" />
+        )}
       </Grid>
 
-      <Card padding={4}>
-        <VStack gap={2}>
-          <Text type="label">Shots per week</Text>
-          <EChart option={weeklyCountOption(weekly, mode)} height={220} />
-        </VStack>
-      </Card>
+      {analytics.total_shots === 0 ? (
+        <EmptyState isCompact title="No shots in this range" description="Widen the date range to see analytics." />
+      ) : (
+        <>
+          <Card padding={4}>
+            <VStack gap={3}>
+              <Text weight="semibold">Shots per week</Text>
+              <EChart option={weeklyCountOption(weekly, mode)} height={220} />
+            </VStack>
+          </Card>
 
-      <Grid columns={{ minWidth: 380 }} gap={3}>
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Text type="label">Shot duration (weekly avg, min–max band)</Text>
-            <EChart
-              option={weeklyTrendOption(
-                weekly.map((w) => ({ week: w.week, avg: w.avg_duration, min: w.min_duration, max: w.max_duration })),
-                'Duration (s)', mode, colors.pressure,
-              )}
-              height={220}
-            />
-          </VStack>
-        </Card>
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Text type="label">Ratio trend (weekly avg)</Text>
-            <EChart
-              option={weeklyTrendOption(
-                weekly.filter((w) => w.avg_ratio > 0).map((w) => ({ week: w.week, avg: w.avg_ratio })),
-                'Ratio', mode, colors.weight,
-              )}
-              height={220}
-            />
-          </VStack>
-        </Card>
-      </Grid>
+          <Grid columns={{ minWidth: 380 }} gap={3}>
+            <Card padding={4}>
+              <VStack gap={3}>
+                <VStack gap={0}>
+                  <Text weight="semibold">Shot duration</Text>
+                  <Text type="supporting" color="secondary">Weekly average with min–max band</Text>
+                </VStack>
+                <EChart
+                  option={weeklyTrendOption(
+                    weekly.map((w) => ({ week: w.week, avg: w.avg_duration, min: w.min_duration, max: w.max_duration })),
+                    'Duration (s)', mode, colors.pressure,
+                  )}
+                  height={220}
+                />
+              </VStack>
+            </Card>
+            <Card padding={4}>
+              <VStack gap={3}>
+                <VStack gap={0}>
+                  <Text weight="semibold">Brew ratio</Text>
+                  <Text type="supporting" color="secondary">Weekly average, dose → beverage</Text>
+                </VStack>
+                <EChart
+                  option={weeklyTrendOption(
+                    weekly.filter((w) => w.avg_ratio > 0).map((w) => ({ week: w.week, avg: w.avg_ratio })),
+                    'Ratio', mode, colors.weight,
+                  )}
+                  height={220}
+                />
+              </VStack>
+            </Card>
+          </Grid>
+        </>
+      )}
 
       <Card padding={4}>
-        <VStack gap={2}>
+        <VStack gap={3}>
           <HStack justify="between" align="center">
-            <Text type="label">Recent shots</Text>
+            <Text weight="semibold">Recent shots</Text>
             <Button label="All shots" variant="ghost" size="sm" onClick={() => navigate('/shots')} />
           </HStack>
-          <VStack gap={1}>
+          <VStack gap={1.5}>
             {recent.map((s) => (
-              <Card key={s.id} padding={2} variant="muted">
-                <HStack justify="between" align="center" gap={3}>
-                  <VStack gap={0}>
-                    <Text weight="semibold">{s.profile_title || 'Unknown profile'}</Text>
-                    <Text type="supporting" color="secondary">
-                      {fmtDate(s.clock)}
-                      {s.bean_brand || s.bean_type ? ` · ${[s.bean_brand, s.bean_type].filter(Boolean).join(' ')}` : ''}
+              <Card key={s.id} padding={3} variant="muted">
+                <div style={{ cursor: 'pointer' }} onClick={() => navigate(`/shots/${s.id}`)}>
+                  <HStack justify="between" align="center" gap={3}>
+                    <VStack gap={0.5}>
+                      <Text weight="semibold">{s.profile_title || 'Unknown profile'}</Text>
+                      <Text type="supporting" color="secondary">
+                        {fmtDate(s.clock)}
+                        {s.bean_brand || s.bean_type ? ` · ${[s.bean_brand, s.bean_type].filter(Boolean).join(' ')}` : ''}
+                      </Text>
+                    </VStack>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {fmtDur(s.duration_sec)} · {fmtRatio(s.ratio)}
                     </Text>
-                  </VStack>
-                  <HStack gap={3} align="center">
-                    <Text type="supporting" color="secondary">{fmtDur(s.duration_sec)} · {fmtRatio(s.ratio)}</Text>
-                    <Button label="View" variant="secondary" size="sm" onClick={() => navigate(`/shots/${s.id}`)} />
                   </HStack>
-                </HStack>
+                </div>
               </Card>
             ))}
           </VStack>

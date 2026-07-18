@@ -72,12 +72,15 @@ export default function ShotList() {
     {
       key: 'compare', header: '', width: pixel(40),
       renderCell: (r) => (
-        <CheckboxInput
-          label=""
-          value={ids.includes(r.id)}
-          onChange={() => toggle(r.id)}
-          isDisabled={!ids.includes(r.id) && ids.length >= MAX_COMPARE}
-        />
+        // Stop propagation so ticking the box doesn't also open the shot.
+        <div onClick={(e) => e.stopPropagation()}>
+          <CheckboxInput
+            label=""
+            value={ids.includes(r.id)}
+            onChange={() => toggle(r.id)}
+            isDisabled={!ids.includes(r.id) && ids.length >= MAX_COMPARE}
+          />
+        </div>
       ),
     },
     {
@@ -118,10 +121,6 @@ export default function ShotList() {
           ? <Badge variant={r.shot.enjoyment >= 80 ? 'success' : r.shot.enjoyment >= 50 ? 'neutral' : 'warning'} label={String(r.shot.enjoyment)} />
           : <Text type="supporting" color="secondary">—</Text>,
     },
-    {
-      key: 'open', header: '', width: pixel(72),
-      renderCell: (r) => <Button label="View" variant="secondary" size="sm" onClick={() => navigate(`/shots/${r.id}`)} />,
-    },
   ]
 
   const rows: Row[] = shots.map((s) => ({ id: s.id, shot: s }))
@@ -146,14 +145,26 @@ export default function ShotList() {
         <EmptyState title="No shots match" description="Adjust the filters, or import shots first." />
       ) : (
         <>
-          <Table<Row>
-            data={rows}
-            columns={columns}
-            idKey="id"
-            density="compact"
-            dividers="rows"
-            hasHover
-          />
+          {/* Astryx Table has no row-click API; delegate clicks from the
+              wrapper and resolve the body-row index to a shot. */}
+          <div
+            style={{ cursor: 'pointer' }}
+            onClick={(e) => {
+              const tr = (e.target as HTMLElement).closest('tbody tr')
+              if (!tr?.parentElement) return
+              const idx = Array.from(tr.parentElement.children).indexOf(tr)
+              const shot = rows[idx]
+              if (shot) navigate(`/shots/${shot.id}`)
+            }}>
+            <Table<Row>
+              data={rows}
+              columns={columns}
+              idKey="id"
+              density="compact"
+              dividers="rows"
+              hasHover
+            />
+          </div>
           {total > PAGE_SIZE && (
             <Pagination page={page} onChange={setPage} totalItems={total} pageSize={PAGE_SIZE} />
           )}

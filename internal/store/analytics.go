@@ -41,9 +41,18 @@ type ProfileAgg struct {
 	LastUsed     int64   `json:"last_used"`
 }
 
-func (s *Store) Analytics(ctx context.Context, now int64) (*Analytics, error) {
+// statsExclusion filters out non-espresso runs (rinse/cleaning cycles)
+// from every aggregate. They remain visible in the shots list.
+const statsExclusion = ` AND profile_title NOT LIKE '%cleaning%' COLLATE NOCASE`
+
+// Analytics aggregates the dataset between from and to (unix seconds;
+// 0 = unbounded). ShotsThisWeek always refers to the 7 days before now.
+func (s *Store) Analytics(ctx context.Context, now, from, to int64) (*Analytics, error) {
 	a := &Analytics{Weekly: []WeekBucket{}, PerProfile: []ProfileAgg{}}
 
+	if to == 0 {
+		to = 1 << 60
+	}
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*),
 		       COALESCE(MIN(clock), 0),
@@ -52,7 +61,7 @@ func (s *Store) Analytics(ctx context.Context, now int64) (*Analytics, error) {
 		       COALESCE(AVG(CASE WHEN ratio > 0 THEN ratio END), 0),
 		       COALESCE(AVG(CASE WHEN enjoyment > 0 THEN enjoyment END), 0),
 		       COALESCE(SUM(CASE WHEN clock >= ? THEN 1 ELSE 0 END), 0)
-		FROM shots`, now-7*24*3600).
+		FROM shots WHERE clock >= ? AND clock <= ?`+statsExclusion, now-7*24*3600, from, to).
 		Scan(&a.TotalShots, &a.FirstShot, &a.LastShot,
 			&a.AvgDuration, &a.AvgRatio, &a.AvgEnjoyment, &a.ShotsThisWeek)
 	if err != nil {
@@ -68,7 +77,8 @@ func (s *Store) Analytics(ctx context.Context, now int64) (*Analytics, error) {
 		       COALESCE(AVG(CASE WHEN ratio > 0 THEN ratio END), 0),
 		       COALESCE(AVG(CASE WHEN enjoyment > 0 THEN enjoyment END), 0),
 		       MIN(duration_sec), MAX(duration_sec)
-		FROM shots GROUP BY week ORDER BY week`)
+		FROM shots WHERE clock >= ? AND clock <= ?`+statsExclusion+`
+		GROUP BY week ORDER BY week`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +101,8 @@ func (s *Store) Analytics(ctx context.Context, now int64) (*Analytics, error) {
 		       COALESCE(AVG(CASE WHEN ratio > 0 THEN ratio END), 0),
 		       COALESCE(AVG(CASE WHEN enjoyment > 0 THEN enjoyment END), 0),
 		       MAX(clock)
-		FROM shots WHERE profile_title != ''
-		GROUP BY profile_title ORDER BY COUNT(*) DESC LIMIT 15`)
+		FROM shots WHERE profile_title != '' AND clock >= ? AND clock <= ?`+statsExclusion+`
+		GROUP BY profile_title ORDER BY COUNT(*) DESC LIMIT 15`, from, to)
 	if err != nil {
 		return nil, err
 	}

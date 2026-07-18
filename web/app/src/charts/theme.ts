@@ -15,6 +15,9 @@ export interface VizColors {
   grid: string
   axis: string
   surface: string
+  tooltipBg: string
+  // Ring color for line symbols so dots stay legible over lines.
+  symbolRing: string
   // Comparison overlay: per-shot accents (shot identity), same validated
   // 4-slot palette reused because measure identity is carried by dash
   // pattern in overlay mode.
@@ -34,6 +37,8 @@ export function vizColors(mode: 'light' | 'dark'): VizColors {
       grid: '#2c2c2a',
       axis: '#383835',
       surface: 'transparent',
+      tooltipBg: '#26262a',
+      symbolRing: '#1a1a19',
       compare: ['#3987e5', '#008300', '#d95926', '#e66767'],
     }
   }
@@ -45,9 +50,11 @@ export function vizColors(mode: 'light' | 'dark'): VizColors {
     ink: '#0b0b0b',
     inkSecondary: '#52514e',
     inkMuted: '#898781',
-    grid: '#e1e0d9',
-    axis: '#c3c2b7',
+    grid: '#ececea',
+    axis: '#c9c8c2',
     surface: 'transparent',
+    tooltipBg: '#ffffff',
+    symbolRing: '#ffffff',
     compare: ['#2a78d6', '#008300', '#eb6834', '#e34948'],
   }
 }

@@ -195,7 +195,10 @@ func (s *Server) handleFilters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
-	a, err := s.store.Analytics(r.Context(), time.Now().Unix())
+	q := r.URL.Query()
+	from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
+	a, err := s.store.Analytics(r.Context(), time.Now().Unix(), from, to)
 	if err != nil {
 		s.log.Error("analytics", "err", err)
 		s.writeErr(w, http.StatusInternalServerError, "computing analytics failed")

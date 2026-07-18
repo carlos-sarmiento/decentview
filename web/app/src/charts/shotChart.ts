@@ -188,9 +188,32 @@ export function overlayOption(
 
 export function shotLabel(shot: ShotDetail): string {
   const d = new Date(shot.clock * 1000)
-  const date = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const date = d.toLocaleDateString(undefined, { year: '2-digit', month: 'short', day: 'numeric' })
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
   return shot.profile_title ? `${date} ${time} · ${shot.profile_title}` : `${date} ${time}`
+}
+
+// Week-bucket axis label — always includes the year: multi-year data
+// makes a bare "Oct 10" ambiguous.
+function weekLabel(unix: number): string {
+  return new Date(unix * 1000).toLocaleDateString(undefined, {
+    year: '2-digit', month: 'short', day: 'numeric',
+  })
+}
+
+function trendTooltip(c: VizColors) {
+  return {
+    trigger: 'axis' as const,
+    backgroundColor: c.tooltipBg,
+    borderColor: c.grid,
+    borderWidth: 1,
+    padding: [8, 12] as [number, number],
+    textStyle: { color: c.ink, fontFamily: FONT, fontSize: 12 },
+    axisPointer: {
+      type: 'line' as const,
+      lineStyle: { color: c.inkMuted, width: 1, type: 'solid' as const },
+    },
+  }
 }
 
 // Weekly trend charts for the dashboard.
@@ -203,19 +226,19 @@ export function weeklyCountOption(
     backgroundColor: 'transparent',
     textStyle: { fontFamily: FONT, color: c.inkSecondary },
     animation: false,
-    grid: { left: 40, right: 16, top: 16, bottom: 28 },
-    tooltip: { trigger: 'axis' },
+    grid: { left: 40, right: 16, top: 16, bottom: 30 },
+    tooltip: { ...trendTooltip(c), axisPointer: { type: 'shadow' } },
     xAxis: {
       type: 'category',
-      data: weeks.map((w) => new Date(w.week * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })),
+      data: weeks.map((w) => weekLabel(w.week)),
       axisLine: { lineStyle: { color: c.axis } },
-      axisLabel: { color: c.inkMuted },
+      axisLabel: { color: c.inkMuted, fontSize: 11, hideOverlap: true },
       axisTick: { show: false },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: c.inkMuted },
+      axisLabel: { color: c.inkMuted, fontSize: 11 },
       splitLine: { lineStyle: { color: c.grid, width: 1 } },
     },
     series: [{
@@ -223,7 +246,7 @@ export function weeklyCountOption(
       type: 'bar',
       data: weeks.map((w) => w.count),
       itemStyle: { color: c.flow, borderRadius: [4, 4, 0, 0] },
-      barMaxWidth: 24,
+      barMaxWidth: 22,
     }],
   }
 }
@@ -236,7 +259,7 @@ export function weeklyTrendOption(
 ): EChartsCoreOption {
   const c = vizColors(mode)
   const hue = color ?? c.pressure
-  const cats = weeks.map((w) => new Date(w.week * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+  const cats = weeks.map((w) => weekLabel(w.week))
   const hasBand = weeks.some((w) => w.min !== undefined && w.max !== undefined && w.max > 0)
 
   const bandSeries = hasBand
@@ -258,20 +281,20 @@ export function weeklyTrendOption(
     backgroundColor: 'transparent',
     textStyle: { fontFamily: FONT, color: c.inkSecondary },
     animation: false,
-    grid: { left: 40, right: 16, top: 16, bottom: 28 },
-    tooltip: { trigger: 'axis' },
+    grid: { left: 44, right: 16, top: 16, bottom: 30 },
+    tooltip: trendTooltip(c),
     xAxis: {
       type: 'category',
       data: cats,
       boundaryGap: false,
       axisLine: { lineStyle: { color: c.axis } },
-      axisLabel: { color: c.inkMuted },
+      axisLabel: { color: c.inkMuted, fontSize: 11, hideOverlap: true },
       axisTick: { show: false },
     },
     yAxis: {
       type: 'value',
       scale: true,
-      axisLabel: { color: c.inkMuted },
+      axisLabel: { color: c.inkMuted, fontSize: 11 },
       splitLine: { lineStyle: { color: c.grid, width: 1 } },
     },
     series: [
@@ -280,9 +303,12 @@ export function weeklyTrendOption(
         name,
         type: 'line',
         data: weeks.map((w) => +w.avg.toFixed(2)),
-        showSymbol: false,
+        showSymbol: weeks.length <= 24,
+        symbolSize: 6,
+        smooth: 0.25,
         lineStyle: { color: hue, width: 2 },
-        itemStyle: { color: hue },
+        itemStyle: { color: hue, borderColor: c.symbolRing, borderWidth: 2 },
+        areaStyle: { color: hue, opacity: 0.06 },
       },
     ],
   }

@@ -140,8 +140,17 @@ export function getShot(id: number | string): Promise<ShotDetail> {
   return getJSON(`/api/shots/${id}`)
 }
 
-export function getAnalytics(): Promise<Analytics> {
-  return getJSON('/api/analytics')
+export function getAnalytics(from?: number, to?: number): Promise<Analytics> {
+  const q = new URLSearchParams()
+  if (from) q.set('from', String(from))
+  if (to) q.set('to', String(to))
+  const qs = q.toString()
+  return getJSON(`/api/analytics${qs ? `?${qs}` : ''}`)
+}
+
+export async function deleteShot(id: number): Promise<void> {
+  const res = await fetch(`/api/shots/${id}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`delete failed: ${res.status}`)
 }
 
 export function getFilterOptions(): Promise<FilterOptions> {
@@ -175,8 +184,12 @@ export function fmtDate(unix: number): string {
   })
 }
 
-export function fmtDateShort(unix: number): string {
-  return new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+// Chart axis label: always carries the year — multi-year datasets make
+// "Oct 10" ambiguous.
+export function fmtDateAxis(unix: number): string {
+  return new Date(unix * 1000).toLocaleDateString(undefined, {
+    year: '2-digit', month: 'short', day: 'numeric',
+  })
 }
 
 export function fmtDur(sec: number): string {

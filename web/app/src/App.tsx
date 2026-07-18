@@ -33,13 +33,15 @@ export default function App() {
             </SideNavSection>
           </SideNav>
         }>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/shots" element={<ShotList />} />
-          <Route path="/shots/:id" element={<ShotDetailView />} />
-          <Route path="/compare" element={<Compare />} />
-          <Route path="/import" element={<ImportView />} />
-        </Routes>
+        <div style={{ maxWidth: 1240, margin: '0 auto', padding: '8px 8px 48px' }}>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/shots" element={<ShotList />} />
+            <Route path="/shots/:id" element={<ShotDetailView />} />
+            <Route path="/compare" element={<Compare />} />
+            <Route path="/import" element={<ImportView />} />
+          </Routes>
+        </div>
       </AppShell>
     </CompareProvider>
   )

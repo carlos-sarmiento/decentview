@@ -10,8 +10,9 @@ import { Button } from '@astryxdesign/core/Button'
 import { Spinner } from '@astryxdesign/core/Spinner'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Divider } from '@astryxdesign/core/Divider'
+import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { useTheme } from '@astryxdesign/core/theme'
-import { getShot, fmtDate, fmtDur, fmtRatio, type ShotDetail } from '../api'
+import { getShot, deleteShot, fmtDate, fmtDur, fmtRatio, type ShotDetail } from '../api'
 import { EChart } from '../charts/EChart'
 import { shotDetailOption } from '../charts/shotChart'
 import { useCompare, MAX_COMPARE } from '../compare'
@@ -29,6 +30,7 @@ export default function ShotDetailView() {
   const { id } = useParams()
   const [shot, setShot] = useState<ShotDetail | null>(null)
   const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const { mode } = useTheme()
   const navigate = useNavigate()
   const { ids, toggle } = useCompare()
@@ -60,9 +62,24 @@ export default function ShotDetailView() {
             isDisabled={!inCompare && ids.length >= MAX_COMPARE}
             onClick={() => toggle(shot.id)}
           />
+          <Button label="Delete" variant="destructive" onClick={() => setConfirmDelete(true)} />
           <Button label="Back" variant="ghost" onClick={() => navigate(-1)} />
         </HStack>
       </HStack>
+
+      <AlertDialog
+        isOpen={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete this shot?"
+        description={`${shot.profile_title || 'Shot'} from ${fmtDate(shot.clock)} will be permanently removed.`}
+        actionLabel="Delete"
+        onAction={async () => {
+          await deleteShot(shot.id)
+          if (inCompare) toggle(shot.id)
+          setConfirmDelete(false)
+          navigate('/shots')
+        }}
+      />
 
       <Grid columns={{ minWidth: 130 }} gap={3}>
         <Card padding={3}><Fact label="Duration" value={fmtDur(shot.duration_sec)} /></Card>
