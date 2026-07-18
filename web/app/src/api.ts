@@ -1,0 +1,188 @@
+// API client + shared types mirroring the Go store package.
+
+export interface Series {
+  elapsed: number[]
+  pressure?: number[]
+  pressure_goal?: number[]
+  flow?: number[]
+  flow_goal?: number[]
+  flow_weight?: number[]
+  flow_weight_raw?: number[]
+  weight?: number[]
+  water_dispensed?: number[]
+  temp_basket?: number[]
+  temp_mix?: number[]
+  temp_goal?: number[]
+  state_change?: number[]
+}
+
+export interface ShotSummary {
+  id: number
+  clock: number
+  profile_title: string
+  bean_brand: string
+  bean_type: string
+  roast_level: string
+  roast_date: string
+  grinder_model: string
+  grinder_setting: string
+  dose_weight: number
+  drink_weight: number
+  drink_tds: number
+  drink_ey: number
+  enjoyment: number
+  notes: string
+  duration_sec: number
+  peak_pressure: number
+  avg_pressure: number
+  peak_flow: number
+  avg_flow: number
+  first_drips_sec: number
+  ratio: number
+}
+
+export interface ShotDetail extends ShotSummary {
+  bean_notes: string
+  barista: string
+  app_version: string
+  series: Series
+  profile?: ProfileDef
+}
+
+export interface ProfileStep {
+  name?: string
+  pump?: string
+  pressure?: string
+  flow?: string
+  temperature?: string
+  seconds?: string
+  [key: string]: unknown
+}
+
+export interface ProfileDef {
+  title?: string
+  author?: string
+  notes?: string
+  beverage_type?: string
+  steps?: ProfileStep[]
+  target_weight?: string
+  [key: string]: unknown
+}
+
+export interface WeekBucket {
+  week: number
+  count: number
+  avg_duration: number
+  avg_ratio: number
+  avg_enjoyment: number
+  min_duration: number
+  max_duration: number
+}
+
+export interface ProfileAgg {
+  profile_title: string
+  count: number
+  avg_duration: number
+  avg_ratio: number
+  avg_enjoyment: number
+  last_used: number
+}
+
+export interface Analytics {
+  total_shots: number
+  shots_this_week: number
+  first_shot?: number
+  last_shot?: number
+  avg_duration: number
+  avg_ratio: number
+  avg_enjoyment: number
+  weekly: WeekBucket[]
+  per_profile: ProfileAgg[]
+}
+
+export interface FilterOptions {
+  profiles: string[]
+  beans: string[]
+  grinders: string[]
+}
+
+export interface ListParams {
+  q?: string
+  profile?: string
+  bean?: string
+  grinder?: string
+  from?: number
+  to?: number
+  sort?: string
+  dir?: 'asc' | 'desc'
+  limit?: number
+  offset?: number
+}
+
+async function getJSON<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(`${res.status}: ${body}`)
+  }
+  return res.json()
+}
+
+export function listShots(p: ListParams): Promise<{ shots: ShotSummary[]; total: number }> {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(p)) {
+    if (v !== undefined && v !== '' && v !== 0) q.set(k, String(v))
+  }
+  return getJSON(`/api/shots?${q}`)
+}
+
+export function getShot(id: number | string): Promise<ShotDetail> {
+  return getJSON(`/api/shots/${id}`)
+}
+
+export function getAnalytics(): Promise<Analytics> {
+  return getJSON('/api/analytics')
+}
+
+export function getFilterOptions(): Promise<FilterOptions> {
+  return getJSON('/api/filters')
+}
+
+export interface UploadResult {
+  file: string
+  status: 'imported' | 'duplicate' | 'error'
+  id?: number
+  error?: string
+}
+
+export async function uploadShotFile(file: File): Promise<UploadResult> {
+  const form = new FormData()
+  form.append('file', file)
+  try {
+    const res = await fetch('/api/shots/upload', { method: 'POST', body: form })
+    const body = await res.json()
+    if (!res.ok) return { file: file.name, status: 'error', error: body.error ?? `HTTP ${res.status}` }
+    if (body.duplicate) return { file: file.name, status: 'duplicate' }
+    return { file: file.name, status: 'imported', id: body.id }
+  } catch (e) {
+    return { file: file.name, status: 'error', error: String(e) }
+  }
+}
+
+export function fmtDate(unix: number): string {
+  return new Date(unix * 1000).toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+}
+
+export function fmtDateShort(unix: number): string {
+  return new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+export function fmtDur(sec: number): string {
+  return `${sec.toFixed(1)}s`
+}
+
+export function fmtRatio(r: number): string {
+  return r > 0 ? `1:${r.toFixed(1)}` : '—'
+}

@@ -1,0 +1,228 @@
+// Package server exposes the HTTP API and serves the embedded frontend.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/carlos-sarmiento/decentview/internal/parser"
+	"github.com/carlos-sarmiento/decentview/internal/store"
+)
+
+// maxUpload bounds a single shot payload. Real shot files are < 1 MB.
+const maxUpload = 8 << 20
+
+type Server struct {
+	store *store.Store
+	log   *slog.Logger
+	mux   *http.ServeMux
+}
+
+// New builds the handler. frontend is the embedded SPA filesystem; pass
+// nil to serve API only (tests).
+func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
+	s := &Server{store: st, log: logger, mux: http.NewServeMux()}
+
+	// Visualizer-compatible ingest: the DE1 app POSTs multipart with a
+	// "file" part and expects {"id": ...} back. Basic-auth headers are
+	// accepted and ignored.
+	s.mux.HandleFunc("POST /api/shots/upload", s.handleUpload)
+
+	s.mux.HandleFunc("GET /api/shots", s.handleList)
+	s.mux.HandleFunc("GET /api/shots/{id}", s.handleGet)
+	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleDelete)
+	s.mux.HandleFunc("GET /api/filters", s.handleFilters)
+	s.mux.HandleFunc("GET /api/analytics", s.handleAnalytics)
+	s.mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, "ok")
+	})
+
+	if frontend != nil {
+		s.mux.Handle("/", spaHandler(frontend))
+	}
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	s.mux.ServeHTTP(w, r)
+	s.log.Info("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start).Round(time.Millisecond))
+}
+
+func (s *Server) writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		s.log.Error("encoding response", "err", err)
+	}
+}
+
+func (s *Server) writeErr(w http.ResponseWriter, status int, msg string) {
+	s.writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+
+	var raw []byte
+	ct := r.Header.Get("Content-Type")
+	switch {
+	case strings.HasPrefix(ct, "multipart/form-data"):
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, "multipart upload must contain a 'file' part")
+			return
+		}
+		defer f.Close()
+		raw, err = io.ReadAll(f)
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, "reading file part: "+err.Error())
+			return
+		}
+	default:
+		// Also accept the shot document as a raw body — convenient for
+		// curl backfills without -F.
+		var err error
+		raw, err = io.ReadAll(r.Body)
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, "reading body: "+err.Error())
+			return
+		}
+	}
+
+	shot, err := parser.Parse(raw)
+	if err != nil {
+		s.log.Warn("rejected upload", "err", err, "bytes", len(raw))
+		s.writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	id, err := s.store.Insert(r.Context(), shot, raw)
+	if errors.Is(err, store.ErrDuplicate) {
+		s.writeJSON(w, http.StatusOK, map[string]any{"id": nil, "duplicate": true})
+		return
+	}
+	if err != nil {
+		s.log.Error("inserting shot", "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "storing shot failed")
+		return
+	}
+	s.log.Info("shot ingested", "id", id, "profile", shot.ProfileTitle, "clock", shot.Clock)
+	s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	atoi := func(k string) int {
+		v, _ := strconv.Atoi(q.Get(k))
+		return v
+	}
+	atol := func(k string) int64 {
+		v, _ := strconv.ParseInt(q.Get(k), 10, 64)
+		return v
+	}
+	f := store.ListFilter{
+		Search:       q.Get("q"),
+		ProfileTitle: q.Get("profile"),
+		Bean:         q.Get("bean"),
+		Grinder:      q.Get("grinder"),
+		From:         atol("from"),
+		To:           atol("to"),
+		MinEnjoyment: atoi("min_enjoyment"),
+		Sort:         q.Get("sort"),
+		Desc:         q.Get("dir") != "asc",
+		Limit:        atoi("limit"),
+		Offset:       atoi("offset"),
+	}
+	shots, total, err := s.store.List(r.Context(), f)
+	if err != nil {
+		s.log.Error("listing shots", "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "listing shots failed")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"shots": shots, "total": total})
+}
+
+func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.writeErr(w, http.StatusBadRequest, "invalid shot id")
+		return
+	}
+	shot, err := s.store.Get(r.Context(), id)
+	if err != nil {
+		s.log.Error("getting shot", "id", id, "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "loading shot failed")
+		return
+	}
+	if shot == nil {
+		s.writeErr(w, http.StatusNotFound, "shot not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, shot)
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.writeErr(w, http.StatusBadRequest, "invalid shot id")
+		return
+	}
+	if err := s.store.Delete(r.Context(), id); err != nil {
+		s.log.Error("deleting shot", "id", id, "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "deleting shot failed")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleFilters(w http.ResponseWriter, r *http.Request) {
+	fo, err := s.store.FilterOptions(r.Context())
+	if err != nil {
+		s.log.Error("filter options", "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "loading filters failed")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, fo)
+}
+
+func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Analytics(r.Context(), time.Now().Unix())
+	if err != nil {
+		s.log.Error("analytics", "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "computing analytics failed")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, a)
+}
+
+// spaHandler serves static files, falling back to index.html for client
+// routes so deep links into the SPA work.
+func spaHandler(frontend fs.FS) http.Handler {
+	fileServer := http.FileServerFS(frontend)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if path != "" {
+			if _, err := fs.Stat(frontend, path); err == nil {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := frontend.Open("index.html")
+		if err != nil {
+			http.Error(w, "frontend not built", http.StatusNotFound)
+			return
+		}
+		defer index.Close()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.Copy(w, index)
+	})
+}
