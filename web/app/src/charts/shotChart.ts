@@ -249,8 +249,10 @@ export function weeklyCountOption(
   }
 }
 
+// avg: null marks an empty bucket — rendered as a gap in the line while
+// the axis category stays in place, so time stays continuous.
 export function weeklyTrendOption(
-  weeks: { bucket: number; avg: number; min?: number; max?: number }[],
+  weeks: { bucket: number; avg: number | null; min?: number; max?: number }[],
   bucket: Bucket,
   name: string,
   mode: 'light' | 'dark',
@@ -259,17 +261,18 @@ export function weeklyTrendOption(
   const c = vizColors(mode)
   const hue = color ?? c.pressure
   const cats = weeks.map((w) => fmtBucket(w.bucket, bucket))
-  const hasBand = weeks.some((w) => w.min !== undefined && w.max !== undefined && w.max > 0)
+  const hasBand = weeks.some((w) => w.avg !== null && w.min !== undefined && w.max !== undefined && w.max > 0)
 
   const bandSeries = hasBand
     ? [
         {
-          name: 'min', type: 'line' as const, data: weeks.map((w) => w.min ?? 0),
+          name: 'min', type: 'line' as const,
+          data: weeks.map((w) => (w.avg === null ? null : w.min ?? 0)),
           stack: 'band', lineStyle: { opacity: 0 }, symbol: 'none', tooltip: { show: false },
         },
         {
           name: 'range', type: 'line' as const,
-          data: weeks.map((w) => (w.max ?? 0) - (w.min ?? 0)),
+          data: weeks.map((w) => (w.avg === null ? null : (w.max ?? 0) - (w.min ?? 0))),
           stack: 'band', lineStyle: { opacity: 0 }, symbol: 'none',
           areaStyle: { color: hue, opacity: 0.1 }, tooltip: { show: false },
         },
@@ -301,10 +304,11 @@ export function weeklyTrendOption(
       {
         name,
         type: 'line',
-        data: weeks.map((w) => +w.avg.toFixed(2)),
+        data: weeks.map((w) => (w.avg === null ? null : +w.avg.toFixed(2))),
         showSymbol: weeks.length <= 24,
         symbolSize: 6,
         smooth: 0.25,
+        connectNulls: false,
         lineStyle: { color: hue, width: 2 },
         itemStyle: { color: hue, borderColor: c.symbolRing, borderWidth: 2 },
         areaStyle: { color: hue, opacity: 0.06 },

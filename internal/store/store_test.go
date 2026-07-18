@@ -62,17 +62,32 @@ func TestAnalyticsExcludesCleaningAndHonorsRange(t *testing.T) {
 		t.Errorf("bucket size = %q, want fallback to week", a.BucketSize)
 	}
 
-	// Monthly grouping: 4 shots spaced 30 days apart, 2 excluded as
-	// cleaning; the survivors land in different months.
+	// Monthly grouping: shots at base and base+90d land three calendar
+	// months apart; the empty months between are zero-filled so the
+	// axis is continuous.
 	a, err = st.Analytics(ctx, base, 0, 0, "month")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Weekly) != 2 {
-		t.Errorf("month buckets = %d, want 2", len(a.Weekly))
-	}
 	if a.BucketSize != "month" {
 		t.Errorf("bucket size = %q, want month", a.BucketSize)
+	}
+	if len(a.Weekly) < 3 {
+		t.Fatalf("month buckets = %d, want >= 3 (gaps zero-filled)", len(a.Weekly))
+	}
+	var zeros, nonzeros int
+	for i, b := range a.Weekly {
+		if i > 0 && b.Week <= a.Weekly[i-1].Week {
+			t.Errorf("buckets not strictly increasing at %d", i)
+		}
+		if b.Count == 0 {
+			zeros++
+		} else {
+			nonzeros++
+		}
+	}
+	if nonzeros != 2 || zeros < 1 {
+		t.Errorf("buckets nonzero=%d zero=%d, want 2 nonzero with >=1 gap", nonzeros, zeros)
 	}
 
 	// Cleaning shots still appear in the list view.

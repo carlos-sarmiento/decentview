@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 // Analytics is the whole-dataset aggregate for the dashboard, focused on
@@ -65,6 +66,40 @@ var bucketExprs = map[string]string{
 	"year":  "CAST(strftime('%s', clock, 'unixepoch', 'localtime', 'start of year') AS INTEGER)",
 }
 
+// fillBucketGaps inserts zero-count buckets for periods with no shots so
+// chart axes are continuous. Bucket values for day and larger are local
+// datetimes encoded as UTC (see bucketExprs), which makes stepping
+// uniform: days/weeks are exact 86400/604800 increments in that encoding
+// even across DST, and month/year step via UTC calendar math.
+func fillBucketGaps(in []WeekBucket, bucket string) []WeekBucket {
+	if len(in) < 2 {
+		return in
+	}
+	next := func(t int64) int64 {
+		switch bucket {
+		case "hour":
+			return t + 3600
+		case "day":
+			return t + 86400
+		case "week":
+			return t + 604800
+		case "month":
+			return time.Unix(t, 0).UTC().AddDate(0, 1, 0).Unix()
+		default: // year
+			return time.Unix(t, 0).UTC().AddDate(1, 0, 0).Unix()
+		}
+	}
+	out := make([]WeekBucket, 0, len(in))
+	out = append(out, in[0])
+	for _, w := range in[1:] {
+		for t := next(out[len(out)-1].Week); t < w.Week; t = next(t) {
+			out = append(out, WeekBucket{Week: t})
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
 // Analytics aggregates the dataset between from and to (unix seconds;
 // 0 = unbounded), bucketed by the given grouping (defaults to week).
 // ShotsThisWeek always refers to the 7 days before now.
@@ -118,6 +153,7 @@ func (s *Store) Analytics(ctx context.Context, now, from, to int64, bucket strin
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	a.Weekly = fillBucketGaps(a.Weekly, bucket)
 
 	rows, err = s.db.QueryContext(ctx, `
 		SELECT profile_title, COUNT(*),

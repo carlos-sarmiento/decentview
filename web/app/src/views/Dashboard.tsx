@@ -162,7 +162,12 @@ export default function Dashboard() {
                 </VStack>
                 <EChart
                   option={weeklyTrendOption(
-                    weekly.map((w) => ({ bucket: w.bucket, avg: w.avg_duration, min: w.min_duration, max: w.max_duration })),
+                    weekly.map((w) => ({
+                      bucket: w.bucket,
+                      avg: w.count > 0 ? w.avg_duration : null,
+                      min: w.min_duration,
+                      max: w.max_duration,
+                    })),
                     analytics.bucket_size, 'Duration (s)', mode, colors.pressure,
                   )}
                   height={220}
@@ -177,7 +182,10 @@ export default function Dashboard() {
                 </VStack>
                 <EChart
                   option={weeklyTrendOption(
-                    weekly.filter((w) => w.avg_ratio > 0).map((w) => ({ bucket: w.bucket, avg: w.avg_ratio })),
+                    weekly.map((w) => ({
+                      bucket: w.bucket,
+                      avg: w.avg_ratio > 0 ? w.avg_ratio : null,
+                    })),
                     analytics.bucket_size, 'Ratio', mode, colors.weight,
                   )}
                   height={220}
