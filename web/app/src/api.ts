@@ -161,6 +161,19 @@ export function getFilterOptions(): Promise<FilterOptions> {
   return getJSON('/api/filters')
 }
 
+export interface UploadRecord {
+  id: number
+  received_at: number
+  size_bytes: number
+  outcome: 'imported' | 'duplicate' | 'rejected' | 'error'
+  detail?: string
+  shot_id?: number
+}
+
+export function getUploadLog(limit = 50): Promise<{ uploads: UploadRecord[] }> {
+  return getJSON(`/api/uploads?limit=${limit}`)
+}
+
 export interface UploadResult {
   file: string
   status: 'imported' | 'duplicate' | 'error'

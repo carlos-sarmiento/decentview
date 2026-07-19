@@ -1,19 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Card } from '@astryxdesign/core/Card'
 import { VStack } from '@astryxdesign/core/VStack'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Heading } from '@astryxdesign/core/Heading'
 import { Text } from '@astryxdesign/core/Text'
 import { Badge } from '@astryxdesign/core/Badge'
+import { Button } from '@astryxdesign/core/Button'
 import { FileInput } from '@astryxdesign/core/FileInput'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
 import { Spinner } from '@astryxdesign/core/Spinner'
-import { uploadShotFile, type UploadResult } from '../api'
+import { uploadShotFile, getUploadLog, fmtDate, type UploadRecord, type UploadResult } from '../api'
+
+const outcomeBadge: Record<UploadRecord['outcome'], 'success' | 'neutral' | 'warning' | 'error'> = {
+  imported: 'success', duplicate: 'neutral', rejected: 'warning', error: 'error',
+}
 
 export default function ImportView() {
   const [results, setResults] = useState<UploadResult[]>([])
   const [busy, setBusy] = useState(false)
   const [files, setFiles] = useState<File[] | null>(null)
+  const [log, setLog] = useState<UploadRecord[]>([])
+  const navigate = useNavigate()
+
+  const refreshLog = () => getUploadLog().then((r) => setLog(r.uploads)).catch(() => {})
+  useEffect(() => { refreshLog() }, [])
 
   const handleFiles = async (value: File | File[] | null) => {
     const list = value == null ? [] : Array.isArray(value) ? value : [value]
@@ -26,6 +37,7 @@ export default function ImportView() {
       setResults((prev) => [...prev, r])
     }
     setBusy(false)
+    refreshLog()
   }
 
   const counts = results.reduce(
@@ -80,6 +92,38 @@ export default function ImportView() {
           </VStack>
         </Card>
       )}
+
+      <Card padding={4}>
+        <VStack gap={2}>
+          <HStack justify="between" align="center">
+            <VStack gap={0}>
+              <Text weight="semibold">Upload history</Text>
+              <Text type="supporting" color="secondary">
+                Every upload this server has received — from the machine or this page — and what happened to it.
+              </Text>
+            </VStack>
+            <Button label="Refresh" variant="ghost" size="sm" onClick={refreshLog} />
+          </HStack>
+          {log.length === 0 ? (
+            <Text type="supporting" color="secondary">No uploads recorded yet.</Text>
+          ) : (
+            <VStack gap={0.5}>
+              {log.map((u) => (
+                <HStack key={u.id} gap={2} align="center" justify="between">
+                  <HStack gap={2} align="center">
+                    <Badge variant={outcomeBadge[u.outcome]} label={u.outcome} />
+                    <Text type="supporting">{fmtDate(u.received_at)}</Text>
+                    {u.detail ? <Text type="supporting" color="secondary" maxLines={1}>{u.detail}</Text> : null}
+                  </HStack>
+                  {u.shot_id != null && (
+                    <Button label="View shot" variant="ghost" size="sm" onClick={() => navigate(`/shots/${u.shot_id}`)} />
+                  )}
+                </HStack>
+              ))}
+            </VStack>
+          )}
+        </VStack>
+      </Card>
 
       <Card padding={4}>
         <VStack gap={2}>

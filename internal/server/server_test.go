@@ -165,6 +165,20 @@ func TestUploadListGetAnalytics(t *testing.T) {
 	if r.StatusCode != http.StatusNotFound {
 		t.Errorf("missing shot: status %d, want 404", r.StatusCode)
 	}
+
+	// Upload audit trail recorded every attempt above: 3 imports,
+	// 1 duplicate, 1 rejection.
+	var ul struct {
+		Uploads []store.UploadRecord `json:"uploads"`
+	}
+	getJSON(t, ts.URL+"/api/uploads", &ul)
+	counts := map[string]int{}
+	for _, u := range ul.Uploads {
+		counts[u.Outcome]++
+	}
+	if counts[store.UploadImported] != 3 || counts[store.UploadDuplicate] != 1 || counts[store.UploadRejected] != 1 {
+		t.Errorf("upload audit counts = %v, want 3 imported / 1 duplicate / 1 rejected", counts)
+	}
 }
 
 func getJSON(t *testing.T, url string, v any) {

@@ -2,6 +2,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,6 +40,7 @@ func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
 	s.mux.HandleFunc("GET /api/shots", s.handleList)
 	s.mux.HandleFunc("GET /api/shots/{id}", s.handleGet)
 	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleDelete)
+	s.mux.HandleFunc("GET /api/uploads", s.handleUploadLog)
 	s.mux.HandleFunc("GET /api/filters", s.handleFilters)
 	s.mux.HandleFunc("GET /api/analytics", s.handleAnalytics)
 	s.mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -98,25 +101,48 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+	audit := func(outcome, detail string, shotID *int64) {
+		if err := s.store.RecordUpload(r.Context(), hash, int64(len(raw)), outcome, detail, shotID); err != nil {
+			s.log.Error("recording upload audit", "err", err)
+		}
+	}
+
 	shot, err := parser.Parse(raw)
 	if err != nil {
 		s.log.Warn("rejected upload", "err", err, "bytes", len(raw))
+		audit(store.UploadRejected, err.Error(), nil)
 		s.writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
 	id, err := s.store.Insert(r.Context(), shot, raw)
 	if errors.Is(err, store.ErrDuplicate) {
+		audit(store.UploadDuplicate, shot.ProfileTitle, nil)
 		s.writeJSON(w, http.StatusOK, map[string]any{"id": nil, "duplicate": true})
 		return
 	}
 	if err != nil {
 		s.log.Error("inserting shot", "err", err)
+		audit(store.UploadError, err.Error(), nil)
 		s.writeErr(w, http.StatusInternalServerError, "storing shot failed")
 		return
 	}
+	audit(store.UploadImported, shot.ProfileTitle, &id)
 	s.log.Info("shot ingested", "id", id, "profile", shot.ProfileTitle, "clock", shot.Clock)
 	s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+func (s *Server) handleUploadLog(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	recs, err := s.store.ListUploads(r.Context(), limit)
+	if err != nil {
+		s.log.Error("listing uploads", "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "listing uploads failed")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"uploads": recs})
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
