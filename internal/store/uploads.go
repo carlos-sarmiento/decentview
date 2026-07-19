@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -21,10 +23,14 @@ CREATE TABLE IF NOT EXISTS uploads (
 	size_bytes   INTEGER NOT NULL,
 	outcome      TEXT NOT NULL,
 	detail       TEXT NOT NULL DEFAULT '',
-	shot_id      INTEGER
+	shot_id      INTEGER,
+	payload      BLOB
 );
 CREATE INDEX IF NOT EXISTS idx_uploads_received ON uploads(received_at DESC);
 `
+
+// migrateUploads adds columns introduced after the table first shipped.
+const uploadsMigration = `ALTER TABLE uploads ADD COLUMN payload BLOB`
 
 // UploadRecord is one received upload attempt — the audit trail that
 // answers "did my machine's shot arrive, and what happened to it?"
@@ -38,15 +44,31 @@ type UploadRecord struct {
 	ShotID     *int64 `json:"shot_id,omitempty"`
 }
 
-// RecordUpload appends to the upload audit trail. Failures are returned
-// but callers should treat them as non-fatal: the audit trail must never
-// break ingestion.
-func (s *Store) RecordUpload(ctx context.Context, hash string, size int64, outcome, detail string, shotID *int64) error {
+// RecordUpload appends to the upload audit trail, including the raw
+// payload so any attempt can be inspected or replayed later. Failures
+// are returned but callers should treat them as non-fatal: the audit
+// trail must never break ingestion.
+func (s *Store) RecordUpload(ctx context.Context, hash string, payload []byte, outcome, detail string, shotID *int64) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO uploads (received_at, content_hash, size_bytes, outcome, detail, shot_id)
-		VALUES (?,?,?,?,?,?)`,
-		time.Now().Unix(), hash, size, outcome, detail, shotID)
+		INSERT INTO uploads (received_at, content_hash, size_bytes, outcome, detail, shot_id, payload)
+		VALUES (?,?,?,?,?,?,?)`,
+		time.Now().Unix(), hash, int64(len(payload)), outcome, detail, shotID, payload)
 	return err
+}
+
+// UploadPayload returns the raw bytes of one recorded upload, or nil if
+// the record does not exist (or predates payload capture).
+func (s *Store) UploadPayload(ctx context.Context, id int64) ([]byte, error) {
+	var payload []byte
+	err := s.db.QueryRowContext(ctx,
+		"SELECT payload FROM uploads WHERE id = ?", id).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return payload, nil
 }
 
 // ListUploads returns the most recent upload attempts, newest first.

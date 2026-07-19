@@ -115,9 +115,17 @@ export default function ImportView() {
                     <Text type="supporting">{fmtDate(u.received_at)}</Text>
                     {u.detail ? <Text type="supporting" color="secondary" maxLines={1}>{u.detail}</Text> : null}
                   </HStack>
-                  {u.shot_id != null && (
-                    <Button label="View shot" variant="ghost" size="sm" onClick={() => navigate(`/shots/${u.shot_id}`)} />
-                  )}
+                  <HStack gap={1}>
+                    {u.shot_id != null && (
+                      <Button label="View shot" variant="ghost" size="sm" onClick={() => navigate(`/shots/${u.shot_id}`)} />
+                    )}
+                    <Button
+                      label="Payload"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => window.open(`/api/uploads/${u.id}/payload`, '_blank')}
+                    />
+                  </HStack>
                 </HStack>
               ))}
             </VStack>

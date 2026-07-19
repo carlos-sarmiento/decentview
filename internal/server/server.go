@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -41,6 +42,7 @@ func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
 	s.mux.HandleFunc("GET /api/shots/{id}", s.handleGet)
 	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleDelete)
 	s.mux.HandleFunc("GET /api/uploads", s.handleUploadLog)
+	s.mux.HandleFunc("GET /api/uploads/{id}/payload", s.handleUploadPayload)
 	s.mux.HandleFunc("GET /api/filters", s.handleFilters)
 	s.mux.HandleFunc("GET /api/analytics", s.handleAnalytics)
 	s.mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -103,8 +105,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	sum := sha256.Sum256(raw)
 	hash := hex.EncodeToString(sum[:])
+	// Deliberate: shot payloads contain no secrets, and full payloads in
+	// the log + audit table make every upload attempt reproducible.
+	s.log.Info("upload payload", "hash", hash, "bytes", len(raw), "payload", string(raw))
 	audit := func(outcome, detail string, shotID *int64) {
-		if err := s.store.RecordUpload(r.Context(), hash, int64(len(raw)), outcome, detail, shotID); err != nil {
+		if err := s.store.RecordUpload(r.Context(), hash, raw, outcome, detail, shotID); err != nil {
 			s.log.Error("recording upload audit", "err", err)
 		}
 	}
@@ -132,6 +137,27 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	audit(store.UploadImported, shot.ProfileTitle, &id)
 	s.log.Info("shot ingested", "id", id, "profile", shot.ProfileTitle, "clock", shot.Clock)
 	s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+func (s *Server) handleUploadPayload(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.writeErr(w, http.StatusBadRequest, "invalid upload id")
+		return
+	}
+	payload, err := s.store.UploadPayload(r.Context(), id)
+	if err != nil {
+		s.log.Error("loading upload payload", "id", id, "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "loading payload failed")
+		return
+	}
+	if payload == nil {
+		s.writeErr(w, http.StatusNotFound, "no payload recorded for this upload")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"upload-%d.shot\"", id))
+	w.Write(payload)
 }
 
 func (s *Server) handleUploadLog(w http.ResponseWriter, r *http.Request) {

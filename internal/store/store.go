@@ -73,6 +73,13 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("applying schema: %w", err)
 	}
+	// Best-effort migration for databases created before the payload
+	// column existed; "duplicate column name" means already applied.
+	if _, err := db.Exec(uploadsMigration); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column name") {
+		db.Close()
+		return nil, fmt.Errorf("migrating uploads table: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 

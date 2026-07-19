@@ -179,6 +179,23 @@ func TestUploadListGetAnalytics(t *testing.T) {
 	if counts[store.UploadImported] != 3 || counts[store.UploadDuplicate] != 1 || counts[store.UploadRejected] != 1 {
 		t.Errorf("upload audit counts = %v, want 3 imported / 1 duplicate / 1 rejected", counts)
 	}
+
+	// Recorded payloads are retrievable byte-for-byte.
+	if len(ul.Uploads) > 0 {
+		last := ul.Uploads[len(ul.Uploads)-1] // oldest = first upload (JSON sample)
+		pr, err := http.Get(fmt.Sprintf("%s/api/uploads/%d/payload", ts.URL, last.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pr.Body.Close()
+		body, _ := io.ReadAll(pr.Body)
+		if pr.StatusCode != http.StatusOK {
+			t.Fatalf("payload fetch: status %d", pr.StatusCode)
+		}
+		if !bytes.Equal(body, sampleShot(t, "20211019T100744.json")) {
+			t.Error("stored payload differs from uploaded bytes")
+		}
+	}
 }
 
 func getJSON(t *testing.T, url string, v any) {
