@@ -51,6 +51,7 @@ Each shot is dated by its internal clock, not the upload time.
 | -------- | ----------------------- | ---------------------------------------------- |
 | `POST`   | `/api/shots/upload`     | Ingest a shot (multipart `file` or raw body)   |
 | `GET`    | `/api/shots`            | List/search/filter/sort/paginate               |
+| `DELETE` | `/api/shots`            | Remove shots in bulk from a JSON `ids` array   |
 | `GET`    | `/api/shots/{id}`       | Full shot: series, profile, metadata           |
 | `DELETE` | `/api/shots/{id}`       | Remove a shot                                  |
 | `GET`    | `/api/filters`          | Distinct profiles/beans/grinders for dropdowns |

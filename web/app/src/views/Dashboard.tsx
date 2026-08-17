@@ -17,12 +17,13 @@ import { EChart } from '../charts/EChart'
 import { weeklyCountOption, weeklyTrendOption } from '../charts/shotChart'
 import { vizColors } from '../charts/theme'
 
-type Preset = '30d' | '90d' | '1y' | 'all' | 'custom'
+type Preset = '7d' | '30d' | '90d' | '1y' | 'all' | 'custom'
 
 function presetRange(p: Preset): { from?: number; to?: number } {
   const day = 86400
   const now = Math.floor(Date.now() / 1000)
   switch (p) {
+    case '7d': return { from: now - 7 * day }
     case '30d': return { from: now - 30 * day }
     case '90d': return { from: now - 90 * day }
     case '1y': return { from: now - 365 * day }
@@ -103,6 +104,7 @@ export default function Dashboard() {
             value={preset}
             onChange={(v) => setPreset(v as Preset)}
             size="sm">
+            <SegmentedControlItem value="7d" label="7 days" />
             <SegmentedControlItem value="30d" label="30 days" />
             <SegmentedControlItem value="90d" label="90 days" />
             <SegmentedControlItem value="1y" label="1 year" />

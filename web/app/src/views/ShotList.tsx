@@ -12,8 +12,9 @@ import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Badge } from '@astryxdesign/core/Badge'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import {
-  listShots, getFilterOptions, fmtDate, fmtDur, fmtRatio,
+  listShots, getFilterOptions, deleteShots, fmtDate, fmtDur, fmtRatio,
   type ShotSummary, type FilterOptions,
 } from '../api'
 import { useCompare, MAX_COMPARE } from '../compare'
@@ -37,14 +38,22 @@ export default function ShotList() {
   const [dir, setDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
   const [loaded, setLoaded] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const navigate = useNavigate()
-  const { ids, toggle } = useCompare()
+  const { ids, toggle, clear } = useCompare()
 
   const fetchShots = useCallback(() => {
     listShots({
       q, profile: profile ?? '', bean: bean ?? '', grinder: grinder ?? '',
       sort, dir, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
     }).then((r) => {
+      const lastPage = Math.max(1, Math.ceil(r.total / PAGE_SIZE))
+      if (page > lastPage) {
+        setPage(lastPage)
+        return
+      }
       setShots(r.shots)
       setTotal(r.total)
       setLoaded(true)
@@ -127,12 +136,53 @@ export default function ShotList() {
 
   return (
     <VStack gap={4}>
-      <HStack justify="between" align="center">
+      <HStack justify="between" align="center" wrap="wrap" gap={2}>
         <Heading level={1}>Shots</Heading>
-        {ids.length >= 2 && (
-          <Button label={`Compare ${ids.length} shots`} variant="primary" onClick={() => navigate('/compare')} />
-        )}
+        <HStack gap={2} align="center" wrap="wrap">
+          {ids.length >= 2 && (
+            <Button label={`Compare ${ids.length} shots`} variant="primary" onClick={() => navigate('/compare')} />
+          )}
+          {ids.length > 0 && (
+            <Button
+              label={`Delete selected (${ids.length})`}
+              variant="destructive"
+              onClick={() => {
+                setDeleteError('')
+                setConfirmDelete(true)
+              }}
+            />
+          )}
+        </HStack>
       </HStack>
+
+      <AlertDialog
+        isOpen={confirmDelete}
+        onOpenChange={(open) => {
+          setConfirmDelete(open)
+          if (!open) setDeleteError('')
+        }}
+        title={`Delete ${ids.length} selected ${ids.length === 1 ? 'shot' : 'shots'}?`}
+        description={deleteError || (ids.length === 1
+          ? 'The selected shot will be permanently removed. This cannot be undone.'
+          : `All ${ids.length} selected shots will be permanently removed in one operation. This cannot be undone.`)}
+        actionLabel={`Delete ${ids.length} ${ids.length === 1 ? 'shot' : 'shots'}`}
+        isActionLoading={deleting}
+        onAction={async () => {
+          setDeleting(true)
+          setDeleteError('')
+          try {
+            await deleteShots(ids)
+            clear()
+            setConfirmDelete(false)
+            getFilterOptions().then(setOptions)
+            fetchShots()
+          } catch (e) {
+            setDeleteError(`The selected shots could not be deleted. ${String(e)}`)
+          } finally {
+            setDeleting(false)
+          }
+        }}
+      />
 
       <HStack gap={2} align="end" wrap="wrap">
         <TextInput label="Search" isLabelHidden placeholder="Search profile, bean, notes…" value={q} onChange={setQ} hasClear width={260} />

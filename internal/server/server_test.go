@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/carlos-sarmiento/decentview/internal/store"
@@ -195,6 +196,70 @@ func TestUploadListGetAnalytics(t *testing.T) {
 		if !bytes.Equal(body, sampleShot(t, "20211019T100744.json")) {
 			t.Error("stored payload differs from uploaded bytes")
 		}
+	}
+}
+
+func TestBulkDeleteShots(t *testing.T) {
+	ts := newTestServer(t)
+	for _, name := range []string{"20211019T100744.json", "20210921T085910.shot"} {
+		resp := uploadDE1Style(t, ts.URL, sampleShot(t, name))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("upload %s: status %d", name, resp.StatusCode)
+		}
+	}
+
+	var list struct {
+		Shots []store.ShotSummary `json:"shots"`
+		Total int                 `json:"total"`
+	}
+	getJSON(t, ts.URL+"/api/shots", &list)
+	if len(list.Shots) != 2 {
+		t.Fatalf("shots before delete = %d, want 2", len(list.Shots))
+	}
+
+	request := func(body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodDelete, ts.URL+"/api/shots", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	resp := request(`{"ids":[]}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("empty bulk delete: status %d, want 400", resp.StatusCode)
+	}
+	resp = request(`{"ids":[-1]}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid bulk delete id: status %d, want 400", resp.StatusCode)
+	}
+
+	resp = request(fmt.Sprintf(`{"ids":[%d,%d,%d]}`,
+		list.Shots[0].ID, list.Shots[1].ID, list.Shots[0].ID))
+	var result struct {
+		Deleted int64 `json:"deleted"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		resp.Body.Close()
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || result.Deleted != 2 {
+		t.Fatalf("bulk delete: status %d deleted=%d, want 200/2", resp.StatusCode, result.Deleted)
+	}
+
+	getJSON(t, ts.URL+"/api/shots", &list)
+	if list.Total != 0 || len(list.Shots) != 0 {
+		t.Fatalf("shots after delete: total=%d len=%d, want 0/0", list.Total, len(list.Shots))
 	}
 }
 

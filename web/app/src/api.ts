@@ -157,6 +157,20 @@ export async function deleteShot(id: number): Promise<void> {
   if (!res.ok) throw new Error(`delete failed: ${res.status}`)
 }
 
+export async function deleteShots(ids: number[]): Promise<number> {
+  const res = await fetch('/api/shots', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  })
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(`bulk delete failed: ${res.status}: ${body}`)
+  }
+  const body = await res.json() as { deleted: number }
+  return body.deleted
+}
+
 export function getFilterOptions(): Promise<FilterOptions> {
   return getJSON('/api/filters')
 }

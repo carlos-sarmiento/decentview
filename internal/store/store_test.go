@@ -99,3 +99,41 @@ func TestAnalyticsExcludesCleaningAndHonorsRange(t *testing.T) {
 		t.Errorf("list total = %d/%d, want 4 (cleaning visible in list)", total, len(shots))
 	}
 }
+
+func TestDeleteMany(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	var ids []int64
+	for i, profile := range []string{"First", "Second", "Third"} {
+		id, err := st.Insert(ctx, testShot(int64(1700000000+i), profile), []byte(profile))
+		if err != nil {
+			t.Fatalf("insert %q: %v", profile, err)
+		}
+		ids = append(ids, id)
+	}
+
+	deleted, err := st.DeleteMany(ctx, []int64{ids[0], ids[1], ids[0], 99999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted = %d, want 2", deleted)
+	}
+	shots, total, err := st.List(ctx, ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(shots) != 1 || shots[0].ID != ids[2] {
+		t.Fatalf("remaining shots = %+v (total %d), want only id %d", shots, total, ids[2])
+	}
+
+	deleted, err = st.DeleteMany(ctx, nil)
+	if err != nil || deleted != 0 {
+		t.Fatalf("empty delete = %d, %v; want 0, nil", deleted, err)
+	}
+}

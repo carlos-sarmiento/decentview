@@ -314,6 +314,26 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	return err
 }
 
+// DeleteMany removes multiple shots in one atomic SQL statement and returns
+// the number that existed and were deleted.
+func (s *Store) DeleteMany(ctx context.Context, ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	args := make([]any, len(ids))
+	placeholders := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		placeholders[i] = "?"
+	}
+	res, err := s.db.ExecContext(ctx,
+		"DELETE FROM shots WHERE id IN ("+strings.Join(placeholders, ",")+")", args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // FilterOptions returns the distinct values used to populate filter
 // dropdowns in the UI.
 type FilterOptions struct {

@@ -22,6 +22,8 @@ import (
 // maxUpload bounds a single shot payload. Real shot files are < 1 MB.
 const maxUpload = 8 << 20
 
+const maxBulkDelete = 500
+
 type Server struct {
 	store *store.Store
 	log   *slog.Logger
@@ -39,6 +41,7 @@ func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
 	s.mux.HandleFunc("POST /api/shots/upload", s.handleUpload)
 
 	s.mux.HandleFunc("GET /api/shots", s.handleList)
+	s.mux.HandleFunc("DELETE /api/shots", s.handleBulkDelete)
 	s.mux.HandleFunc("GET /api/shots/{id}", s.handleGet)
 	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleDelete)
 	s.mux.HandleFunc("GET /api/uploads", s.handleUploadLog)
@@ -234,6 +237,51 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBulkDelete(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	var req struct {
+		IDs []int64 `json:"ids"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		s.writeErr(w, http.StatusBadRequest, "invalid bulk delete request")
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		s.writeErr(w, http.StatusBadRequest, "invalid bulk delete request")
+		return
+	}
+	if len(req.IDs) == 0 {
+		s.writeErr(w, http.StatusBadRequest, "bulk delete requires at least one shot id")
+		return
+	}
+	if len(req.IDs) > maxBulkDelete {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("bulk delete is limited to %d shots", maxBulkDelete))
+		return
+	}
+	seen := make(map[int64]struct{}, len(req.IDs))
+	ids := make([]int64, 0, len(req.IDs))
+	for _, id := range req.IDs {
+		if id <= 0 {
+			s.writeErr(w, http.StatusBadRequest, "shot ids must be positive integers")
+			return
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+	deleted, err := s.store.DeleteMany(r.Context(), ids)
+	if err != nil {
+		s.log.Error("bulk deleting shots", "ids", ids, "err", err)
+		s.writeErr(w, http.StatusInternalServerError, "deleting shots failed")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]int64{"deleted": deleted})
 }
 
 func (s *Server) handleFilters(w http.ResponseWriter, r *http.Request) {
