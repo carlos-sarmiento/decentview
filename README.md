@@ -47,16 +47,17 @@ Each shot is dated by its internal clock, not the upload time.
 
 ## API
 
-| Method   | Path                    | Purpose                                        |
-| -------- | ----------------------- | ---------------------------------------------- |
-| `POST`   | `/api/shots/upload`     | Ingest a shot (multipart `file` or raw body)   |
-| `GET`    | `/api/shots`            | List/search/filter/sort/paginate               |
-| `DELETE` | `/api/shots`            | Remove shots in bulk from a JSON `ids` array   |
-| `GET`    | `/api/shots/{id}`       | Full shot: series, profile, metadata           |
-| `DELETE` | `/api/shots/{id}`       | Remove a shot                                  |
-| `GET`    | `/api/filters`          | Distinct profiles/beans/grinders for dropdowns |
-| `GET`    | `/api/analytics`        | Dataset totals + weekly trends                 |
-| `GET`    | `/api/healthz`          | Liveness                                       |
+| Method   | Path                        | Purpose                                        |
+| -------- | --------------------------- | ---------------------------------------------- |
+| `POST`   | `/api/shots/upload`         | Ingest a shot (multipart `file` or raw body)   |
+| `GET`    | `/api/shots`                | List/search/filter/sort/paginate               |
+| `DELETE` | `/api/shots`                | Remove shots in bulk from a JSON `ids` array   |
+| `GET`    | `/api/shots/{id}`           | Full shot: series, profile, metadata           |
+| `DELETE` | `/api/shots/{id}`           | Remove a shot                                  |
+| `GET`    | `/api/filters`              | Distinct profiles/beans/grinders for dropdowns |
+| `GET`    | `/api/analytics`            | Dataset totals + weekly trends                 |
+| `GET`    | `/api/healthz`              | Liveness                                       |
+| `GET`    | `/.well-known/openapi.json` | Public OpenAPI 3.1 document (`HEAD` too)       |
 
 List query parameters: `q` (free text), `profile`, `bean`, `grinder`,
 `from`/`to` (unix seconds), `min_enjoyment`, `sort`

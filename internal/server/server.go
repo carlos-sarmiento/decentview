@@ -35,28 +35,45 @@ type Server struct {
 func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
 	s := &Server{store: st, log: logger, mux: http.NewServeMux()}
 
-	// Visualizer-compatible ingest: the DE1 app POSTs multipart with a
-	// "file" part and expects {"id": ...} back. Basic-auth headers are
-	// accepted and ignored.
-	s.mux.HandleFunc("POST /api/shots/upload", s.handleUpload)
-
-	s.mux.HandleFunc("GET /api/shots", s.handleList)
-	s.mux.HandleFunc("DELETE /api/shots", s.handleBulkDelete)
-	s.mux.HandleFunc("GET /api/shots/{id}", s.handleGet)
-	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleDelete)
-	s.mux.HandleFunc("GET /api/uploads", s.handleUploadLog)
-	s.mux.HandleFunc("GET /api/uploads/{id}/payload", s.handleUploadPayload)
-	s.mux.HandleFunc("GET /api/filters", s.handleFilters)
-	s.mux.HandleFunc("GET /api/analytics", s.handleAnalytics)
-	s.mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		io.WriteString(w, "ok")
-	})
+	for _, route := range s.routes() {
+		s.mux.HandleFunc(route.pattern, route.handler)
+	}
+	// The public OpenAPI document: exact path, GET/HEAD only. It is
+	// registered without a method so other methods answer 405 here instead
+	// of falling through to the SPA.
+	s.mux.HandleFunc(openAPIPath, handleOpenAPI)
 
 	if frontend != nil {
 		s.mux.Handle("/", spaHandler(frontend))
 	}
 	return s
+}
+
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routes is the API surface; every pattern must be in openapi.json.
+func (s *Server) routes() []route {
+	return []route{
+		// Visualizer-compatible ingest: the DE1 app POSTs multipart with a
+		// "file" part and expects {"id": ...} back. Basic-auth headers are
+		// accepted and ignored.
+		{"POST /api/shots/upload", s.handleUpload},
+		{"GET /api/shots", s.handleList},
+		{"DELETE /api/shots", s.handleBulkDelete},
+		{"GET /api/shots/{id}", s.handleGet},
+		{"DELETE /api/shots/{id}", s.handleDelete},
+		{"GET /api/uploads", s.handleUploadLog},
+		{"GET /api/uploads/{id}/payload", s.handleUploadPayload},
+		{"GET /api/filters", s.handleFilters},
+		{"GET /api/analytics", s.handleAnalytics},
+		{"GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, "ok")
+		}},
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
