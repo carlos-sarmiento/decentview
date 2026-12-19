@@ -19,21 +19,29 @@ import (
 	"github.com/carlos-sarmiento/decentview/internal/store"
 )
 
-// maxUpload bounds a single shot payload. Real shot files are < 1 MB.
-const maxUpload = 8 << 20
+// maxUpload bounds a single shot payload. Real shot files are 30-60 KB
+// (Tcl or JSON), so 2 MiB leaves ample room for very long shots.
+const maxUpload = 2 << 20
+
+// errNotAShot is the only parse error clients see; details are logged.
+const errNotAShot = "payload is not a recognizable Decent shot file"
 
 const maxBulkDelete = 500
 
 type Server struct {
-	store *store.Store
-	log   *slog.Logger
-	mux   *http.ServeMux
+	store   *store.Store
+	log     *slog.Logger
+	mux     *http.ServeMux
+	hosts   *HostAllowlist
+	handler http.Handler
 }
 
 // New builds the handler. frontend is the embedded SPA filesystem; pass
-// nil to serve API only (tests).
-func New(st *store.Store, logger *slog.Logger, frontend fs.FS) *Server {
-	s := &Server{store: st, log: logger, mux: http.NewServeMux()}
+// nil to serve API only (tests). hosts restricts accepted Host headers;
+// nil accepts any host.
+func New(st *store.Store, logger *slog.Logger, frontend fs.FS, hosts *HostAllowlist) *Server {
+	s := &Server{store: st, log: logger, mux: http.NewServeMux(), hosts: hosts}
+	s.handler = s.guard(s.mux)
 
 	for _, route := range s.routes() {
 		s.mux.HandleFunc(route.pattern, route.handler)
@@ -78,7 +86,7 @@ func (s *Server) routes() []route {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	s.mux.ServeHTTP(w, r)
+	s.handler.ServeHTTP(w, r)
 	s.log.Info("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start).Round(time.Millisecond))
 }
 
@@ -103,13 +111,18 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(ct, "multipart/form-data"):
 		f, _, err := r.FormFile("file")
 		if err != nil {
+			if s.tooLarge(w, err) {
+				return
+			}
+			s.log.Warn("bad multipart upload", "err", err)
 			s.writeErr(w, http.StatusBadRequest, "multipart upload must contain a 'file' part")
 			return
 		}
 		defer f.Close()
 		raw, err = io.ReadAll(f)
 		if err != nil {
-			s.writeErr(w, http.StatusBadRequest, "reading file part: "+err.Error())
+			s.log.Warn("reading upload file part", "err", err)
+			s.writeErr(w, http.StatusBadRequest, "reading upload failed")
 			return
 		}
 	default:
@@ -118,16 +131,21 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		var err error
 		raw, err = io.ReadAll(r.Body)
 		if err != nil {
-			s.writeErr(w, http.StatusBadRequest, "reading body: "+err.Error())
+			if s.tooLarge(w, err) {
+				return
+			}
+			s.log.Warn("reading upload body", "err", err)
+			s.writeErr(w, http.StatusBadRequest, "reading upload failed")
 			return
 		}
 	}
 
 	sum := sha256.Sum256(raw)
 	hash := hex.EncodeToString(sum[:])
-	// Deliberate: shot payloads contain no secrets, and full payloads in
-	// the log + audit table make every upload attempt reproducible.
-	s.log.Info("upload payload", "hash", hash, "bytes", len(raw), "payload", string(raw))
+	// Payloads carry the tablet's settings (owner name, Bluetooth
+	// addresses, Decent account login), so only their hash and size are
+	// logged; the audit table keeps a redacted copy for a limited time.
+	s.log.Info("upload received", "hash", hash, "bytes", len(raw))
 	audit := func(outcome, detail string, shotID *int64) {
 		if err := s.store.RecordUpload(r.Context(), hash, raw, outcome, detail, shotID); err != nil {
 			s.log.Error("recording upload audit", "err", err)
@@ -136,9 +154,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	shot, err := parser.Parse(raw)
 	if err != nil {
-		s.log.Warn("rejected upload", "err", err, "bytes", len(raw))
-		audit(store.UploadRejected, err.Error(), nil)
-		s.writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		s.log.Warn("rejected upload", "hash", hash, "err", err, "bytes", len(raw))
+		audit(store.UploadRejected, errNotAShot, nil)
+		s.writeErr(w, http.StatusUnprocessableEntity, errNotAShot)
 		return
 	}
 
@@ -150,13 +168,23 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.log.Error("inserting shot", "err", err)
-		audit(store.UploadError, err.Error(), nil)
+		audit(store.UploadError, "storing shot failed", nil)
 		s.writeErr(w, http.StatusInternalServerError, "storing shot failed")
 		return
 	}
 	audit(store.UploadImported, shot.ProfileTitle, &id)
 	s.log.Info("shot ingested", "id", id, "profile", shot.ProfileTitle, "clock", shot.Clock)
 	s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+// tooLarge answers 413 when err comes from the upload size limit.
+func (s *Server) tooLarge(w http.ResponseWriter, err error) bool {
+	var mbe *http.MaxBytesError
+	if !errors.As(err, &mbe) {
+		return false
+	}
+	s.writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("upload larger than %d bytes", maxUpload))
+	return true
 }
 
 func (s *Server) handleUploadPayload(w http.ResponseWriter, r *http.Request) {

@@ -23,6 +23,14 @@ func main() {
 	addr := envOr("DECENT_ADDR", ":8080")
 	dbPath := envOr("DECENT_DB", "decent.db")
 
+	// Required: the host names this server is reached by (comma-separated,
+	// "*" for any). IP-literal hosts and localhost are always accepted.
+	hosts, err := server.ParseAllowedHosts(os.Getenv("DECENT_ALLOWED_HOSTS"))
+	if err != nil {
+		logger.Error("DECENT_ALLOWED_HOSTS must list the host names this server is reached by (comma-separated, or * for any)", "err", err)
+		os.Exit(1)
+	}
+
 	st, err := store.Open(dbPath)
 	if err != nil {
 		logger.Error("opening database", "path", dbPath, "err", err)
@@ -42,7 +50,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           server.New(st, logger, frontend),
+		Handler:           server.New(st, logger, frontend, hosts),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -28,7 +28,7 @@ func newSPATestServer(t *testing.T) *httptest.Server {
 		"index.html":               {Data: []byte("<!doctype html><title>spa</title>")},
 		".well-known/openapi.json": {Data: []byte(`{"shadow":true}`)},
 	}
-	ts := httptest.NewServer(New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), frontend))
+	ts := httptest.NewServer(New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), frontend, nil))
 	t.Cleanup(ts.Close)
 	return ts
 }

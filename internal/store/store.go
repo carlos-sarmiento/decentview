@@ -80,7 +80,16 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrating uploads table: %w", err)
 	}
-	return &Store{db: db}, nil
+	if err := redactStoredPayloads(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("redacting stored upload payloads: %w", err)
+	}
+	st := &Store{db: db}
+	if err := st.PruneUploads(context.Background(), time.Now()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return st, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

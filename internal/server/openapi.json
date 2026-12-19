@@ -92,7 +92,7 @@
             }
           },
           "413": {
-            "description": "Payload larger than 8 MiB"
+            "description": "Payload larger than 2 MiB"
           },
           "422": {
             "description": "Error",
@@ -479,7 +479,7 @@
     "/api/uploads/{id}/payload": {
       "get": {
         "operationId": "getUploadPayload",
-        "summary": "Raw payload of one recorded upload",
+        "summary": "Payload of one recorded upload, with personal and account settings redacted (kept 30 days for imported uploads, 7 days otherwise)",
         "parameters": [
           {
             "name": "id",
@@ -494,7 +494,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payload bytes as received",
+            "description": "Payload bytes as received, with personal and account settings redacted",
             "content": {
               "application/octet-stream": {
                 "schema": {

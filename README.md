@@ -10,7 +10,7 @@ analytics.
 
 decentview has **no authentication or authorization**, by design: it is a
 single-user tool. Anyone who can reach the port can read every shot, read
-the raw upload log, upload shots, and delete shots. The ingest endpoint
+the upload history, upload shots, and delete shots. The ingest endpoint
 accepts and ignores whatever username and password the DE1 sends.
 
 Run it only on a trusted network, or behind a reverse proxy that terminates
@@ -18,6 +18,28 @@ TLS and enforces authentication. Do not expose it directly to the internet.
 If the proxy requires authentication, the DE1's uploads must still be able
 to reach `/api/shots/upload` (for example through a separate, network-
 restricted route).
+
+Within that model, the server limits what a hostile web page or a curious
+reader of the upload history can do:
+
+- Requests for host names not listed in `DECENT_ALLOWED_HOSTS` get `421`,
+  which stops DNS-rebinding pages from reading the API (see
+  [Development](#development)).
+- Cross-site browser requests that change state (`POST`, `DELETE`) are
+  refused with `403` (Go's `http.CrossOriginProtection`: `Sec-Fetch-Site`
+  and `Origin` checks). The DE1 tablet and `curl` send neither header and
+  are unaffected.
+- Responses forbid framing and MIME sniffing and send
+  `Referrer-Policy: same-origin`.
+- Uploads are limited to 2 MiB (real shots are 30-60 KB). Parse errors
+  are logged; clients get a generic message.
+- Shot uploads include the tablet's settings: the owner's name, Bluetooth
+  addresses, the machine serial number and the Decent account login.
+  Payloads are not logged. The upload history keeps a copy with those
+  fields blanked, for 30 days for imported shots and 7 days for rejected,
+  duplicate or failed uploads, capped at 64 MiB of payloads and 2,000
+  history rows. Shots themselves are never pruned. Payloads stored by older
+  versions are redacted once on first start.
 
 ## Quick start
 
@@ -32,6 +54,7 @@ docker run -d --name decentview \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:8080:8080 \
   -v "$PWD/data:/data" \
+  -e DECENT_ALLOWED_HOSTS=localhost \
   decentview
 ```
 
@@ -112,7 +135,7 @@ with npm.
 
 ```sh
 # Backend (serves API on :8080)
-go run ./cmd/decentd
+DECENT_ALLOWED_HOSTS=localhost go run ./cmd/decentd
 
 # Frontend dev server (proxies /api to :8080)
 cd web/app && npm ci && npm run dev
@@ -126,7 +149,16 @@ cd web/app && npm ci && npm run build && cd ../.. && go build ./cmd/decentd
 ```
 
 Environment variables: `DECENT_ADDR` (default `:8080`), `DECENT_DB`
-(default `decent.db`).
+(default `decent.db`), and the required `DECENT_ALLOWED_HOSTS`.
+
+`DECENT_ALLOWED_HOSTS` is a comma-separated list of the host names the
+server is reached by, for example `decent.example`. Requests for any other
+name get `421`, which stops DNS-rebinding pages from reading the API.
+IP-literal hosts (such as `192.168.1.20:8080`) and `localhost` are always
+accepted, and `/api/healthz` answers under any name. `*` disables the
+check. The server refuses to start without it. For local development use
+`DECENT_ALLOWED_HOSTS=localhost`.
+
 
 ## Acknowledgements and trademarks
 

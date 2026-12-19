@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/carlos-sarmiento/decentview/internal/parser"
 	"github.com/carlos-sarmiento/decentview/internal/store"
 )
 
@@ -25,7 +26,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 	}
 	t.Cleanup(func() { st.Close() })
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ts := httptest.NewServer(New(st, logger, nil))
+	ts := httptest.NewServer(New(st, logger, nil, nil))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -181,7 +182,8 @@ func TestUploadListGetAnalytics(t *testing.T) {
 		t.Errorf("upload audit counts = %v, want 3 imported / 1 duplicate / 1 rejected", counts)
 	}
 
-	// Recorded payloads are retrievable byte-for-byte.
+	// Recorded payloads are retrievable, with personal and account
+	// settings redacted.
 	if len(ul.Uploads) > 0 {
 		last := ul.Uploads[len(ul.Uploads)-1] // oldest = first upload (JSON sample)
 		pr, err := http.Get(fmt.Sprintf("%s/api/uploads/%d/payload", ts.URL, last.ID))
@@ -193,8 +195,11 @@ func TestUploadListGetAnalytics(t *testing.T) {
 		if pr.StatusCode != http.StatusOK {
 			t.Fatalf("payload fetch: status %d", pr.StatusCode)
 		}
-		if !bytes.Equal(body, sampleShot(t, "20211019T100744.json")) {
-			t.Error("stored payload differs from uploaded bytes")
+		if !bytes.Equal(body, parser.RedactPayload(sampleShot(t, "20211019T100744.json"))) {
+			t.Error("stored payload differs from the redacted upload")
+		}
+		if bytes.Contains(body, []byte("Miha Rekar")) || bytes.Contains(body, []byte("FF:57:A4:60:B4:88")) {
+			t.Error("stored payload still contains personal settings")
 		}
 	}
 }
